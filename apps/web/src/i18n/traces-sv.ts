@@ -51,7 +51,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck, under Skicka in och på kortet för det du skickar in efter det, och, när förfrågan ber om det, varje anslutnings kontrollnummer, och det förfrågan ber om, med sina etiketter och alternativ och namnet på den som bad om det, om hen har angett det, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck, under Skicka in och på kortet för det du skickar in efter det, och, när förfrågan ber om det, varje anslutnings kontrollnummer, det förfrågan ber om, med sina etiketter och alternativ och namnet på den som bad om det, om hen har angett det, och storleken på varje svar du har skickat in, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
             "",
@@ -184,7 +184,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Vid en gruppförfrågan att länken är till en grupp, varje avsändare som är ansluten till den samtidigt, varje avsändare som väntar i kö till den och, medan sidan är öppen efter att den slutat samla in, att länken har stängts och vilka sena avsändare sidan har sagt det till. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
+            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Vid en gruppförfrågan att länken är till en grupp, varje avsändare som är ansluten till den samtidigt, varje avsändare som väntar i kö till den och i vilken ordning och, medan sidan är öppen efter att den slutat samla in, att länken har stängts och vilka sena avsändare sidan har sagt det till. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
           ],
           [
             "",

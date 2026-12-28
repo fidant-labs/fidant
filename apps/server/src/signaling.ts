@@ -643,9 +643,12 @@ export function attachSignaling(
     // takes the socket beside its other senders, under a key of its own (0118). The same sender's
     // old socket gives its links up first (0215).
     const next = new Set<string>();
+    const ownerBytes = owner === undefined ? undefined : Buffer.from(owner);
     for (const link of links) {
       const key =
-        ownKey(socket, link) ?? takeBack(link, owner) ?? (hosts.has(link) ? extraKey(link) : link);
+        ownKey(socket, link) ??
+        takeBack(link, ownerBytes) ??
+        (hosts.has(link) ? extraKey(link) : link);
       if (key !== undefined) {
         next.add(key);
       }
@@ -705,7 +708,7 @@ export function attachSignaling(
    * returns the place's key (decision 0215). An armed attempt goes only to its resume token (0033),
    * and an emailed link keeps its binding, so both stay where they are.
    */
-  function takeBack(link: string, owner: string | undefined): string | undefined {
+  function takeBack(link: string, owner: Buffer | undefined): string | undefined {
     if (owner === undefined) {
       return undefined;
     }
@@ -751,13 +754,15 @@ export function attachSignaling(
   }
 
   /**
-   * The key of the sender with no guest that is first in a link's line, if one has none. For a
-   * `closed` join it passes over the senders that one has relayed to (decision 0227).
+   * The key of the sender with no guest that is first in a link's line, if one has none. Senders
+   * whose pairings are used up come after the others, so a join gets `busy` when only they are free. A `closed` join passes
+   * over the senders that one has relayed to (decision 0227).
    */
   function nextInLine(link: string, closed: boolean): string | undefined {
+    const usedUp = (key: string) => Number((pairings.get(key) ?? 0) >= limits.pairingsPerLink);
     return keysOf(link)
       .filter((key) => !guests.has(key) && !(closed && told.has(key)))
-      .sort((a, b) => (places.get(a) ?? 0) - (places.get(b) ?? 0))[0];
+      .sort((a, b) => usedUp(a) - usedUp(b) || (places.get(a) ?? 0) - (places.get(b) ?? 0))[0];
   }
 
   /** Whether a group join is parked on a link or bound to one of its senders, held or not. */
@@ -777,7 +782,7 @@ export function attachSignaling(
    * or bound to one of its senders, and the link has room (decisions 0118 and 0218).
    */
   function extraKey(link: string): string | undefined {
-    if (!hasGroupJoin(link) || keysOf(link).length >= limits.hostsPerLink) {
+    if (keysOf(link).length >= limits.hostsPerLink || !hasGroupJoin(link)) {
       return undefined;
     }
     keysMade += 1;
@@ -803,8 +808,8 @@ export function attachSignaling(
     }
     const guestPeer = peers.get(guest);
     const attempt = guestPeer?.attempt;
-    // Only a group join pairs with a sender beside the link's first (0118).
-    if (!guestPeer || attempt === undefined || (key !== link && !guestPeer.group)) {
+    // Only a group join pairs with a sender beside the link's first (0118, 0218).
+    if (!guestPeer || attempt === undefined || (key !== keysOf(link)[0] && !guestPeer.group)) {
       return;
     }
     if (guestPeer.closed && told.has(key)) {
@@ -909,8 +914,8 @@ export function attachSignaling(
     }
     // A group join takes the first in line of the link's senders that have no guest (0218), and
     // waits as if nobody hosted the link when each has one (0118). Any other join takes the link's
-    // first sender.
-    const free = group ? nextInLine(link, peer.closed) : undefined;
+    // first sender, or the first of the others once that one left (0218).
+    const free = group ? nextInLine(link, peer.closed) : keysOf(link)[0];
     const key = peer.joined ?? free ?? link;
     const hostSocket = hosts.get(key);
     const bound = guests.get(key);
@@ -1012,8 +1017,9 @@ export function attachSignaling(
   }
 
   /** True when `token` is `expected`, compared in constant time. */
-  function sameToken(token: string, expected: string): boolean {
-    const [a, b] = [Buffer.from(token), Buffer.from(expected)];
+  function sameToken(token: string | Buffer, expected: string): boolean {
+    const a = typeof token === "string" ? Buffer.from(token) : token;
+    const b = Buffer.from(expected);
     return a.length === b.length && timingSafeEqual(a, b);
   }
 
@@ -1167,8 +1173,8 @@ export function attachSignaling(
     // granted, so the freed sender waits for it instead of going to the parked join. If that join
     // never comes, the parked one gets the sender after `takeoverMs` (0118).
     if (reason === "turn") {
-      // Once per turn the sender goes first in line for that join, so a repeat can't keep others out.
-      if (place !== FRONT) {
+      // Already last by now; first instead, once per turn, so a repeat can't keep others out.
+      if (place !== FRONT && guestPeer?.group) {
         places.set(key, FRONT);
       }
       clearTimeout(turnWaits.get(key));

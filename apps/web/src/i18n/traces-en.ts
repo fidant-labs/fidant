@@ -54,7 +54,7 @@ export const traces = {
           ],
           [
             "",
-            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint, under Submit and on the submission's card after, and, when the request asks for it, the safety number of each connection, and what the request asks for, with its labels and options and any name the requester gave, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint, under Submit and on the submission's card after, and, when the request asks for it, the safety number of each connection, what the request asks for, with its labels and options and any name the requester gave, and the size of each answer you submitted, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",
@@ -190,7 +190,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. On a group request, that the link is a group's, each sender connected to it at once, each sender waiting in line for it and, while the page stays open after it stopped collecting, that the link has closed and which late senders the page has told. The sender's public key, which passes through unencrypted before the setup messages.",
+            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. On a group request, that the link is a group's, each sender connected to it at once, each sender waiting in line for it and in which order, and, while the page stays open after it stopped collecting, that the link has closed and which late senders the page has told. The sender's public key, which passes through unencrypted before the setup messages.",
           ],
           [
             "",

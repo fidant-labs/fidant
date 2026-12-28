@@ -3771,6 +3771,8 @@ test("a group join after a silent sender goes to the next in line, also when the
   mute.send({ t: "host", links: [], turn: false });
   mute.send({ t: "host", links: [link], turn: false });
   await silent(mute);
+  second.send({ t: "host", links: [link], turn: false });
+  await silent(second);
 
   const two = await wsClient(t, url);
   await groupJoin(two, second, link, linkId());
@@ -3862,6 +3864,36 @@ test("a closed group link's join pairs with each sender until it has relayed to 
   prefixesOnly(lines);
 });
 
+test("a closed group link's join gets busy, not a sender already told, when the others are used up (0218, 0227)", async (t) => {
+  const { url } = await holdServer(t, { limits: { pairingsPerLink: 2 } });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  const attempt = linkId();
+  await groupPark(first, link, attempt);
+  const usedUp = await extraHost(t, url, first, link, attempt);
+  first.close();
+  assert.deepEqual(await usedUp.next(), { t: "left", link });
+  const open = await wsClient(t, url);
+  await groupJoin(open, usedUp, link, linkId());
+  const fresh = await lineUp(t, url, link);
+  open.close();
+  assert.deepEqual(await usedUp.next(), { t: "left", link });
+
+  const closed = { t: "join", link, wait: true, group: true, closed: true } as const;
+  const one = await wsClient(t, url);
+  const told = linkId();
+  one.send({ ...closed, attempt: told });
+  await heardJoined([one, fresh], link, told, false, false);
+  one.send({ t: "relay", link, data: "sealed" });
+  assert.deepEqual(await fresh.next(), { t: "relay", link, data: "sealed" });
+  one.close();
+  assert.deepEqual(await fresh.next(), { t: "left", link });
+
+  const two = await wsClient(t, url);
+  two.send({ ...closed, attempt: linkId() });
+  assert.deepEqual(await two.next(), { t: "refused", reason: "busy" });
+});
+
 test("a sender that refused with turn goes first in line for the new join, once per turn (0036, 0218)", async (t) => {
   const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();
@@ -3880,6 +3912,91 @@ test("a sender that refused with turn goes first in line for the new join, once 
   asked.send({ t: "refuse", link, attempt: second, reason: "turn" });
   assert.deepEqual(await card.next(), { t: "refused", reason: "turn" });
   await groupJoin(card, next, link, linkId());
+});
+
+test("a sender that refused its guest for another reason than turn goes last in line (0218)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const card = await wsClient(t, url);
+  const attempt = linkId();
+  await groupJoin(card, first, link, attempt);
+  const next = await lineUp(t, url, link);
+  first.send({ t: "refuse", link, attempt, reason: "used" });
+  assert.deepEqual(await card.next(), { t: "refused", reason: "used" });
+  await groupJoin(card, next, link, linkId());
+  await groupJoin(await wsClient(t, url), first, link, linkId());
+});
+
+test("a sender that refuses a join without group with turn goes last in line (0218)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const mute = await wsClient(t, url);
+  mute.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, mute, link, linkId());
+  const next = await lineUp(t, url, link);
+  one.close();
+  assert.deepEqual(await mute.next(), { t: "left", link });
+
+  const accomplice = await wsClient(t, url);
+  const attempt = linkId();
+  accomplice.send({ t: "join", link, attempt });
+  await heardJoined([accomplice, mute], link, attempt, false, false);
+  mute.send({ t: "refuse", link, attempt, reason: "turn" });
+  assert.deepEqual(await accomplice.next(), { t: "refused", reason: "turn" });
+  await groupJoin(await wsClient(t, url), next, link, linkId());
+});
+
+test("a group join passes a sender whose pairings are used up, and gets busy when no other is free (0218)", async (t) => {
+  const { url } = await holdServer(t, {
+    takeoverMs: LONG_HOLD_MS,
+    limits: { pairingsPerLink: 1 },
+  });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  await groupJoin(await wsClient(t, url), first, link, linkId());
+  const card = await wsClient(t, url);
+  const attempt = linkId();
+  await groupPark(card, link, attempt);
+  const usedUp = await extraHost(t, url, card, link, attempt);
+  usedUp.send({ t: "refuse", link, attempt, reason: "turn" });
+  assert.deepEqual(await card.next(), { t: "refused", reason: "turn" });
+
+  card.send({ t: "join", link, attempt: linkId(), wait: true, group: true });
+  assert.deepEqual(await card.next(), { t: "refused", reason: "busy" });
+  const waiting = await lineUp(t, url, link);
+  await groupJoin(card, waiting, link, linkId());
+});
+
+test("a join without group takes the link's first sender, and the next one once that left (0218)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const card = await wsClient(t, url);
+  await groupJoin(card, first, link, linkId());
+  const second = await lineUp(t, url, link);
+  const third = await lineUp(t, url, link);
+  card.close();
+  assert.deepEqual(await first.next(), { t: "left", link });
+
+  const plain = await wsClient(t, url);
+  const attempt = linkId();
+  plain.send({ t: "join", link, attempt, wait: true });
+  await heardJoined([plain, first], link, attempt, false, false);
+  first.close();
+  assert.deepEqual(await plain.next(), { t: "host-gone" });
+  const again = linkId();
+  plain.send({ t: "join", link, attempt: again, wait: true });
+  await heardJoined([plain, second], link, again, false, false);
+  // One sender at a time: a second join without `group` never reaches the third.
+  const late = await wsClient(t, url);
+  late.send({ t: "join", link, attempt: linkId(), wait: true });
+  assert.deepEqual(await late.next(), { t: "refused", reason: "busy" });
+  await silent(third);
 });
 
 test("a sender that comes while another waits for its refused guest gets the parked join (0218)", async (t) => {
