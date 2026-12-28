@@ -1,8 +1,8 @@
 // The submit page's card for what was submitted: how far it has got, the key fingerprint the
-// requester can check, the safety number when their form asks for it or the submitter compares it, and
-// Remove. `SubmitNotice`
-// is its status line for a connection that needs the submitter, which step 1 shows on its own
-// before Submit, because the requester's form can't arrive until it is solved.
+// requester can check, the safety number when their form asks for it or the submitter compares it,
+// and Remove. `SubmitNotice` is its status line for a connection that needs the submitter, which
+// step 1 shows on its own before Submit, because the requester's form can't arrive until it is
+// solved.
 
 import { type Recipient, wentStraight } from "@fidant/transfer/sender-state";
 import { useRef } from "preact/hooks";
