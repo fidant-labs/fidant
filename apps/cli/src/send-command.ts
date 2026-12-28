@@ -444,6 +444,8 @@ export function messageFor(
       return "The recipient's checksum did not match.";
     case "timeout":
       return `Nobody took the ${what} in time.`;
+    case "interrupted":
+      return `The connection was lost while the ${what} was on its way, and it wasn't confirmed as delivered in time. It may have arrived, so ask them before you send it again.`;
     case "taken":
       return TAKEN;
     case "unsendable":
@@ -481,6 +483,8 @@ export function namedMessageFor(
       return "the checksum did not match.";
     case "timeout":
       return `nobody took the ${what} in time.`;
+    case "interrupted":
+      return `the connection was lost while the ${what} was on its way, and it wasn't confirmed as delivered in time. It may have arrived, so ask them before you send it again.`;
     case "taken":
       return TAKEN;
     case "unsendable":
@@ -517,6 +521,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "failed":
       return EXIT.failed;
     case "timeout":
+    case "interrupted":
       return EXIT.timeout;
     case "taken":
       return EXIT.error;

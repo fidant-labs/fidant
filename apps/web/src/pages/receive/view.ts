@@ -39,6 +39,8 @@ export type View =
       savedAs?: string | undefined;
       /** A sent bundle's files without a blob went into the folder the recipient picked. */
       folder?: true;
+      /** The connection was lost before RECEIPT went out, so the sender wasn't told (decision 0223). */
+      untold?: true;
     }
   | { s: "declined" }
   | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
@@ -52,6 +54,13 @@ export type DoneItem = Omit<BundleItem, "blob"> & {
   saved?: true;
   savedAs?: string | undefined;
 };
+
+/** A lone secret that arrived but that the browser can't read. Once RECEIPT went out its link is spent, so there is no Try again. */
+export const unreadableView = (untold: true | undefined): View => ({
+  s: untold ? "failed" : "refused",
+  problem: "save",
+  text: true,
+});
 
 /** How many secrets arrived, or 0 when a file did too: nothing was downloaded then. */
 export const secretsAlone = ({ offer, items }: Extract<View, { s: "done" }>): number =>

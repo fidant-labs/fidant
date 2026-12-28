@@ -19,7 +19,7 @@ export type RequestReport =
   /** The data channel opened. `path` resolves later, even once the page is gone. */
   | { type: "connected"; path: Promise<OpenPath | undefined> }
   | { type: "receiving" }
-  /** RECEIPT went out, which counts even if the connection ended first. */
+  /** All of it arrived, whether or not RECEIPT could go out, which counts even if the connection ended first. */
   | { type: "received" }
   /** The connection, if there still is one, ended: as the controller says, or with its page. */
   | { type: "over"; end?: ReceiverEnd };
