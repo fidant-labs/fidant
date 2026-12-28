@@ -11,6 +11,7 @@ import {
   expect,
   focusSettled,
   type Leaks,
+  loseReceipt,
   makeName,
   test,
 } from "../src/fixtures.ts";
@@ -44,6 +45,12 @@ const WORDS = {
     ask: "Ask the person the link is for to read the number on their screen. Does it match?",
     numberFor: (label: string) => `Safety number for ${label}`,
     later: "Not now",
+    link: "Link",
+    now: (who: string) => `What you sent may have arrived, so ask ${who} before you send it again.`,
+    earlier: (who: string) =>
+      `An earlier try may have arrived, so ask ${who} before you send it again.`,
+    inChannel: "in #general",
+    person: "the person the link is for",
     lead: "shared something through Fidant:",
     post: `Post in ${WHERE}`,
     postFor: (name: string) => `Post in ${WHERE}, link for ${name}`,
@@ -74,6 +81,13 @@ const WORDS = {
     ask: "Be den som länken är till för läsa upp numret på sin skärm. Stämmer det?",
     numberFor: (label: string) => `Kontrollnummer för ${label}`,
     later: "Inte nu",
+    link: "Länk",
+    now: (who: string) =>
+      `Det du skickade kan ha kommit fram, så fråga ${who} innan du skickar igen.`,
+    earlier: (who: string) =>
+      `Ett tidigare försök kan ha kommit fram, så fråga ${who} innan du skickar igen.`,
+    inChannel: "i #general",
+    person: "den som länken är till för",
     lead: "delade något via Fidant:",
     post: `Posta i ${WHERE}`,
     postFor: (name: string) => `Posta i ${WHERE}, länken till ${name}`,
@@ -521,6 +535,38 @@ for (const lang of ["en", "sv"] as const) {
       await expect(card(page, label).locator("[data-status]")).toHaveText(
         there ? words.opened : words.linkOpened(label),
       );
+    }
+  });
+}
+
+for (const lang of ["en", "sv"] as const) {
+  test(`${lang}: a send that may have arrived says to ask in #general only if its link was posted there`, async ({
+    actor,
+    leaks,
+    canary,
+  }) => {
+    const words = WORDS[lang];
+    const address = `${words.path}${sendHash("secret", marker(leaks))}`;
+    const { page } = await openSender(actor, lang, address);
+    await fillAndContinue(page, lang, "secret", leaks, canary);
+    await page.getByRole("radio", { name: words.link, exact: true }).check();
+    const [unposted, posted] = ["#general", "#general (2)"] as const;
+    const links = [
+      await create(page, lang, leaks, unposted, false),
+      await create(page, lang, leaks, posted, true),
+    ];
+    await post(page, lang, posted);
+
+    for (const [i, label] of [unposted, posted].entries()) {
+      const who = label === posted ? words.inChannel : words.person;
+      const { page: first } = await actor(`first-${i}`);
+      await first.addInitScript(loseReceipt);
+      await first.goto(links[i] ?? "");
+      await showButton(first).click();
+      await expect(card(page, label).getByText(words.now(who), { exact: true })).toBeVisible();
+      const { page: second } = await actor(`second-${i}`);
+      await second.goto(links[i] ?? "");
+      await expect(card(page, label).getByText(words.earlier(who), { exact: true })).toBeVisible();
     }
   });
 }

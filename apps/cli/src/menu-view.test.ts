@@ -197,7 +197,6 @@ test("a failed recipient reads in the CLI's words, not the page's", async () => 
     sst.INTERRUPTED,
     sst.CHECKSUM_MISMATCH,
     sst.TOO_SMALL_FOR_TEXT,
-    sst.CHECK_DIFFERS,
     sst.CHECK_LIMIT,
     sst.CHECK_EXPIRED,
     sst.SENDER_OUTDATED,
@@ -216,7 +215,7 @@ test("a failed recipient reads in the CLI's words, not the page's", async () => 
   };
   assert.match(
     render({ menu, file, sender: outdated, style: plain, upgrade }).join("\n"),
-    /this CLI is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
+    /this CLI is older than the recipient's page; upgrade it with brew upgrade fidant-labs\/tap\/fidant$/m,
   );
   const lost = { recipients: [recipient("Anna", { status: "failed", error: sst.FILE_LOST })] };
   assert.match(
@@ -245,10 +244,111 @@ test("a recipient back to waiting after an error says why, with or without a rel
     /through the relay/,
   );
   assert.match(
-    text({ status: "waiting", error: sst.CHECK_DIFFERS }),
-    /safety numbers didn't match.*waiting for them to try again/,
+    text({ status: "waiting", error: sst.CHECK_EXPIRED }),
+    /the safety number wasn't confirmed in time; waiting for them to try again/,
   );
-  assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link/);
+  assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link$/m);
+});
+
+test("a row whose safety number differed says so under it, whatever it does next", async () => {
+  const { CHECK_DIFFERS, CHECK_LIMIT } = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const said = [
+    "      The safety number was marked as different.",
+    "      A digit may have been misheard, or someone may have been in between.",
+  ];
+  const states: Partial<Recipient>[] = [
+    { status: "waiting", error: CHECK_DIFFERS },
+    { status: "connecting" },
+    { status: "checking" },
+    { status: "waiting", noConnect: true },
+    { status: "failed", error: CHECK_LIMIT, locked: true },
+  ];
+  const checks = new Map([["id-Anna", { number: "482 913", said: false }]]);
+  const lines = (fields: Partial<Recipient>) =>
+    render({
+      menu,
+      file,
+      sender: {
+        recipients: [recipient("Anna", { check: true, ...fields }), recipient("Erik", {})],
+      },
+      style: plain,
+      upgrade,
+      checks,
+    });
+  for (const fields of states) {
+    const shown = lines({ ...fields, lastCheck: "differed" });
+    const row = shown.findIndex((line) => line.startsWith("› Anna"));
+    assert.deepEqual(shown.slice(row + 1, row + 3), said, fields.status);
+    assert.equal(shown.filter((line) => said.includes(line)).length, 2, "Erik's row has none");
+    assert.ok(!lines(fields).some((line) => said.includes(line)));
+    assert.ok(
+      said.every((line) => line.length <= 80),
+      "it fits in 80 columns",
+    );
+  }
+});
+
+test("a row whose delivery may have arrived says so under it and in the count, and a warning comes first", async () => {
+  const { INTERRUPTED } = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const lines = (fields: Partial<Recipient>) =>
+    render({
+      menu,
+      file,
+      sender: { recipients: [recipient("Anna", { unconfirmed: true, ...fields })] },
+      style: plain,
+      upgrade,
+    });
+  const now = "      What you sent may have arrived. Ask Anna before you send it again.";
+  const earlier = "      An earlier try may have arrived. Ask Anna before you send it again.";
+  assert.ok(Math.max(now.length, earlier.length) <= 80);
+  const lost = lines({ status: "waiting", error: INTERRUPTED });
+  assert.ok(lost.includes(now));
+  const row = lost.find((line) => line.includes("interrupted"));
+  assert.match(row ?? "", /Anna\s+interrupted at the end; the link still works$/);
+  assert.match(
+    lines({ status: "waiting", error: INTERRUPTED, retried: true }).join("\n"),
+    /Anna\s+interrupted; the link still works$/m,
+    "a later try, lost anywhere",
+  );
+  assert.ok(lost.includes("  0 of 1 delivered, 1 may have arrived"));
+  const again = lines({ status: "waiting", retried: true, lastCheck: "cut" });
+  assert.ok(again.includes(earlier));
+  assert.match(again.join("\n"), /waiting for them to open the link again$/m);
+  assert.doesNotMatch(again.join("\n"), /safety number/, "one plain line at most");
+  const warned = lines({ status: "waiting", retried: true, lastCheck: "differed" });
+  assert.equal(
+    warned.indexOf(earlier),
+    warned.indexOf("      The safety number was marked as different.") + 2,
+  );
+  const done = lines({ status: "delivered" });
+  assert.ok(done.includes("  1 of 1 delivered"));
+  assert.doesNotMatch(done.join("\n"), /may have arrived/);
+});
+
+test("a row whose check was cut off says so under it, unless the row says it", async () => {
+  const { CHECK_EXPIRED, CHECK_LIMIT } = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const said = "      An earlier connection ended before the safety number was confirmed.";
+  assert.ok(said.length <= 80);
+  const lines = (fields: Partial<Recipient>) =>
+    render({
+      menu,
+      file,
+      sender: { recipients: [recipient("Anna", { check: true, lastCheck: "cut", ...fields })] },
+      style: plain,
+      upgrade,
+    });
+  const says = (fields: Partial<Recipient>) => lines(fields).includes(said);
+  assert.ok(says({ status: "waiting" }));
+  assert.match(
+    lines({ status: "waiting" }).join("\n"),
+    /waiting for them to open the link again$/m,
+  );
+  assert.ok(says({ status: "connecting" }));
+  assert.ok(!says({ status: "waiting", error: CHECK_EXPIRED }));
+  assert.ok(!says({ status: "failed", error: CHECK_LIMIT, locked: true }));
 });
 
 test("names, notices and messages reach the terminal without control or format characters", () => {
@@ -314,7 +414,7 @@ test("a secret's recipient shows no speed, and its link hint says the secret", (
 test("a secret the connection couldn't carry reads in red, its link still listed", async () => {
   const sst = await import("@fidant/transfer/sender-state");
   const failed = recipient("Anna", { status: "failed", error: sst.TOO_SMALL_FOR_TEXT });
-  const words = "the secret wasn't sent: its length would have shown on this connection";
+  const words = "the secret wasn't sent this time: its length would have shown on this connection";
   assert.equal(recipientStatus(failed, 1234, undefined, plain, false, "secret", upgrade), words);
   assert.equal(
     recipientStatus(failed, 1234, undefined, ansi, false, "secret", upgrade),
@@ -330,7 +430,7 @@ test("a secret the connection couldn't carry reads in red, its link still listed
   });
   assert.ok(
     text.some((line) =>
-      /^› Anna\s+the secret wasn't sent: its length would have shown on this connection$/.test(
+      /^› Anna\s+the secret wasn't sent this time: its length would have shown on this connection$/.test(
         line,
       ),
     ),

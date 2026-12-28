@@ -3,6 +3,8 @@
 // hosts the link is paired with it and sends its public key; the answer is one signal, sealed with
 // the key both derive from their pairs (request.ts), so only the holder of the link's private key
 // can say it: not our server, and not anyone else with the link. The sender then lets go of the link.
+// The answer names that sender's latest submission here, so one whose receipt was lost hears that it
+// arrived (decision 0236). It is as long for a sender without one, so our server can't tell.
 //
 // No peer connection is made, so a late sender learns neither the requester's network addresses nor
 // the form. The server pairs no `closed` join with a sender that one has relayed to, so one from
@@ -15,7 +17,7 @@ import { encodeBase64url } from "./base64url.ts";
 import { deriveSignalKey, sealSignal } from "./keys.ts";
 import { LINK_ID_BYTES } from "./link.ts";
 import { closedMarker } from "./peer-signal.ts";
-import { deriveRequestSecret, parseJobKey, type Request } from "./request.ts";
+import { answerMark, deriveRequestSecret, parseJobKey, type Request } from "./request.ts";
 import { connectSignaling, type SignalingClient } from "./signaling-client.ts";
 
 /** How long a paired sender has to send its key, and then to let go of the link. */
@@ -27,12 +29,14 @@ const RETRY_MS = 5000;
 /** Starts answering, and returns what stops it. */
 export function answerClosed(options: {
   request: Pick<Request, "linkId" | "keys">;
+  /** Each sender key's latest listed answer (receiver-controller.ts). */
+  listed: ReadonlyMap<string, string>;
   signalingUrl: string;
   relayUrls: readonly string[] | undefined;
   /** For tests. */
   connect?: typeof connectSignaling;
 }): () => void {
-  const { request, signalingUrl, relayUrls, connect = connectSignaling } = options;
+  const { request, listed, signalingUrl, relayUrls, connect = connectSignaling } = options;
   const { linkId, keys } = request;
   let signaling: SignalingClient | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +65,8 @@ export function answerClosed(options: {
     try {
       const secret = await deriveRequestSecret(keys, "recipient", linkId, jobKey);
       const key = await deriveSignalKey(secret, linkId);
-      const sealed = await sealSignal(key, linkId, attempt, "r", closedMarker());
+      const marker = closedMarker(answerMark(listed.get(jobKey)));
+      const sealed = await sealSignal(key, linkId, attempt, "r", marker);
       if (current()) {
         own.send({ t: "relay", link: linkId, data: sealed });
       }

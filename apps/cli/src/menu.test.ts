@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { fakes } from "@fidant/transfer/sender-fakes";
 import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
@@ -72,6 +72,14 @@ test("macOS uses pbcopy", async () => {
   assert.deepEqual(fake.runs, ["pbcopy"]);
 });
 
+const terminals: EventEmitter[] = [];
+// Ends a menu that a failed assertion left running: its timer would keep this file from ending.
+afterEach(() => {
+  for (const events of terminals.splice(0)) {
+    events.emit("SIGTERM", "SIGTERM");
+  }
+});
+
 /**
  * A terminal, a process and an exit for runMenu, recording what the menu did to them. No share
  * menu unless `extra` gives one, so no test opens the real one on macOS.
@@ -97,6 +105,7 @@ function fakeIo(createSender: MenuIo["createSender"], extra: Partial<MenuIo> = {
   const errors: string[] = [];
   const stderr = { write: (text: string) => errors.push(text) > 0 };
   const events = new EventEmitter();
+  terminals.push(events);
   const exits: number[] = [];
   const io = {
     stdin,
@@ -293,7 +302,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   assert.ok(!screen.includes(`${Buffer.byteLength(text)} B`), "nor its length");
   assert.ok(
     screen.endsWith(
-      "Anna: the secret wasn't sent: its length would have shown on this connection\n",
+      "Anna: the secret wasn't sent this time: its length would have shown on this connection\n",
     ),
   );
   assert.ok(!fake.errors.join("").includes("hunter2"));
@@ -428,6 +437,26 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
   recipients = asking("a2");
   given[0]?.onChange?.({ recipients });
   assert.equal(bells(), 2);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Select it and press r/);
+
+  // Bo asks too, and is removed: his question never comes back.
+  const [anna] = recipients;
+  assert.ok(anna);
+  recipients = [anna, { ...anna, name: "Bo", linkId: "id-Bo", ask: "b1" }];
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Bo's link couldn't connect directly/);
+  recipients = [anna];
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Anna's link couldn't connect directly/);
+
+  // The recipient leaves, so r does nothing: the notice that named it goes.
+  recipients = recipients.map(({ ask: _, ...r }) => r);
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.doesNotMatch(fake.screen.at(-1) ?? "", /press r/);
 
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);
@@ -546,15 +575,60 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   assert.deepEqual(confirmed.at(-1), ["id-Anna", true, "264 905"]);
   assert.match(fake.screen.at(-1) ?? "", /Anna\s+waiting for them to confirm/);
 
-  // The attempts end: neither number shows again, and the summary holds no digits.
+  // Erik's number differed: his next one says so in the notice, too.
+  recipients = recipients.map((r) => (r.name === "Erik" ? { ...r, lastCheck: "differed" } : r));
+  given[0]?.onChange?.({ recipients });
+  given[0]?.onCheckNumber?.("id-Erik", "318 640");
+  assert.ok(
+    fake.screen
+      .at(-1)
+      ?.includes(
+        "Erik's safety number is on their row. The number was marked as different before. Someone may be in between, so check every digit.",
+      ),
+  );
+
+  // Anna's was cut off, which is no warning.
+  recipients = recipients.map((r) => (r.name === "Anna" ? { ...r, lastCheck: "cut" } : r));
+  given[0]?.onChange?.({ recipients });
+  given[0]?.onCheckNumber?.("id-Anna", "551 872");
+  assert.ok(fake.screen.at(-1)?.includes("Anna's safety number is on their row. Compare it"));
+
+  // Erik's next number asks last, and his attempt ends: the notice is about Anna's, which still asks.
+  given[0]?.onCheckNumber?.("id-Erik", "402 775");
+  assert.match(fake.screen.at(-1) ?? "", /Erik's safety number is on their row/);
+  recipients = recipients.map((r) => (r.name === "Erik" ? { ...r, status: "waiting" } : r));
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Anna's safety number is on their row/);
+
+  // Both have ended: neither number shows again, nothing asks for y or n, and the summary holds no digits.
   recipients = recipients.map((r) => ({ ...r, status: "waiting" }));
   given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.doesNotMatch(fake.screen.at(-1) ?? "", /press y|y matches/);
+
+  // Another notice stays when the question before it goes.
+  recipients = recipients.map((r) => (r.name === "Anna" ? { ...r, status: "checking" } : r));
+  given[0]?.onChange?.({ recipients });
+  given[0]?.onCheckNumber?.("id-Anna", "690 134");
+  fake.stdin.emit("data", Buffer.from("q"));
+  recipients = recipients.map((r) => ({ ...r, status: "waiting" }));
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Still sending\. Press q again/);
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);
   screen = fake.screen.join("");
   const after = screen.slice(screen.lastIndexOf("\x1b[?1049l"));
-  assert.doesNotMatch(after, /482|913|105|227|730|118|264|905/);
-  assert.match(after, /Anna: waiting for them to open the link/);
+  assert.doesNotMatch(after, /482|913|105|227|730|118|264|905|318|640|551|872|402|775|690|134/);
+  assert.match(
+    after,
+    /Anna: waiting for them to open the link again\n {2}An earlier connection ended before the safety number was confirmed\.\nErik/,
+  );
+  assert.match(
+    after,
+    /Erik: waiting for them to open the link again\n {2}The safety number was marked as different\.\n {2}A digit may have been misheard, or someone may have been in between\.\n$/,
+  );
 });
 
 /**
@@ -707,6 +781,30 @@ test("quitting prints the summary, then returns only after the socket closed", {
   held.release();
   assert.equal(await ran, 1);
   assert.deepEqual(fake.exits, []);
+});
+
+test("quitting once everything went out, before the receipt, says in the summary that it may have arrived", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  let given: Parameters<MenuIo["createSender"]>[0] | undefined;
+  const fake = fakeIo(async (options) => {
+    given = options;
+    return held.createSender(options);
+  });
+  const { ran } = await startedMenu(fake);
+  const [anna] = held.recipients;
+  assert.ok(anna);
+  given?.onChange?.({ recipients: [{ ...anna, status: "receiving", endSent: true }] });
+  // The first asks whether to quit while sending.
+  fake.stdin.emit("data", Buffer.from("q"));
+  fake.stdin.emit("data", Buffer.from("q"));
+  held.release();
+  assert.equal(await ran, 1);
+  assert.match(
+    fake.screen.at(-1) ?? "",
+    /^Anna: .*\n {2}What you sent may have arrived\. Ask Anna before you send it again\.\n$/m,
+  );
 });
 
 test("a change or a log while the close is held paints nothing on the main screen", {

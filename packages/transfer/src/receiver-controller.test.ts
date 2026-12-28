@@ -217,6 +217,7 @@ function sendBundle(
     readable = 0,
     damaged = false,
     signal = new AbortController().signal,
+    onChecked = () => {},
   }: {
     secret: string;
     size: number;
@@ -228,6 +229,7 @@ function sendBundle(
     /** The sender's checksum isn't the file's. */
     damaged?: boolean;
     signal?: AbortSignal;
+    onChecked?(): void;
   },
   { sender, recipient } = channelPair(),
 ): Promise<SendResult> {
@@ -262,6 +264,7 @@ function sendBundle(
     signal,
     onAccepted: () => {},
     onProgress: () => {},
+    onChecked,
     ...(check !== undefined && { confirm: Promise.resolve(true) }),
     ...(request ? { form: async () => payload } : payload),
   });
@@ -817,6 +820,36 @@ for (const answer of [undefined, { type: "declined" }] as const) {
     assert.equal(heard, "declined");
   });
 }
+
+test("a safety number counts as confirmed once both said it matches, before any offer", async (t) => {
+  const link = createLink("https://fidant.test");
+  const sizes: { size: number }[] = [];
+  const own = Promise.withResolvers<boolean>();
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    { receive: (...args) => ({ ...offers(sizes)(...args), confirm: () => own.promise }) },
+  );
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  // The sender stops between the check and its offer.
+  const stop = new AbortController();
+  sendBundle(h, {
+    secret: link.secret,
+    size: 100,
+    request: false,
+    check: "123 456",
+    signal: stop.signal,
+    onChecked: () => stop.abort(),
+  }).catch(() => {});
+  await settle();
+  assert.equal(h.controller.attempt?.unconfirmed, true);
+  own.resolve(true);
+  await until(() => stop.signal.aborted, "the sender's check");
+  await until(() => h.controller.attempt?.unconfirmed === false, "the recipient's check");
+  assert.deepEqual(sizes, []);
+});
 
 test("a number said to differ just before the sender's socket drops ends as differs", async (t) => {
   const link = createLink("https://fidant.test");
@@ -2145,11 +2178,12 @@ async function leaveMidFile(
         },
         onResume: (_offer, bytes) => resumed.push(bytes),
         onProgress: (bytes) => got.push(bytes),
+        confirm: async () => true,
       }),
       ...(delays && { delays }),
     },
   );
-  const serve = async (readable: number, file = size) => {
+  const serve = async (readable: number, file = size, check?: string) => {
     await openSocket(h);
     pair(h);
     void sendBundle(h, {
@@ -2158,11 +2192,12 @@ async function leaveMidFile(
       request: false,
       readable,
       signal: over.signal,
+      ...(check !== undefined && { check }),
     }).catch(() => {});
   };
-  const run = (readable: number, file?: number) => {
+  const run = (readable: number, file?: number, check?: string) => {
     h.controller.start();
-    return serve(readable, file);
+    return serve(readable, file, check);
   };
   const refuse = async (reason: "unknown" | "used") => {
     h.controller.start();
@@ -2191,6 +2226,13 @@ test("a file continues where it stopped once its sender is back, after Try again
   assert.equal(resumed.length, 1);
   assert.ok((resumed[0] ?? 0) > 0, "not from zero");
   assert.equal(sinks.length, 1, "asked about the offer once");
+});
+
+test("a file that continues with the safety number on counts as confirmed", async (t) => {
+  const { h, size, resumed, run } = await leaveMidFile(t);
+  await run(150_000, size, "123 456");
+  await until(() => resumed.length > 0, "the rest of the file");
+  assert.equal(h.controller.attempt?.unconfirmed, false);
 });
 
 test("a kept part outlives the wait for a sender that leaves again after Try again", async (t) => {

@@ -302,7 +302,7 @@ import {
   turnRefused,
   waitsForRelay,
 } from "./receive-guards.ts";
-import { deriveRequestSecret, parseJobKey } from "./request.ts";
+import { answerOf, deriveRequestSecret, parseJobKey } from "./request.ts";
 import { takesSender } from "./request-pin.ts";
 import {
   connectSignaling,
@@ -479,6 +479,8 @@ export type ReceiverAttempt = {
   readonly resuming?: boolean;
   /** Set once the recipient said the numbers differ. */
   readonly saidDiffers?: boolean;
+  /** With the sender's safety number on: true from the open channel until both said the numbers match. */
+  readonly unconfirmed?: boolean;
   /** Whether this is the latest attempt and it hasn't ended. */
   current(): boolean;
   /**
@@ -1451,6 +1453,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       gone = 0;
       armSteady();
       attempt.check = info.check;
+      attempt.unconfirmed = info.check;
       if (options.link && numbered && !info.check) {
         finish({ type: "error", problem: "no-number" }, false, true);
         return;
@@ -1523,7 +1526,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         attempt: id,
         signal,
         limit,
-        ...(confirmed && { confirm: confirmed }),
+        ...(confirmed && {
+          confirm: confirmed,
+          onChecked: () => {
+            attempt.unconfirmed = false;
+          },
+        }),
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group: group !== undefined, from: request.from }),
         ...(oneToOne?.number && { number: true }),
@@ -1595,7 +1603,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
-            const answer = `${encodeBase64url(result.sha256)} ${name}`;
+            const answer = answerOf(result.sha256, name);
             if (group && senderKey !== undefined && group.listed.get(senderKey) === answer) {
               hooks.repeated?.();
             } else {
