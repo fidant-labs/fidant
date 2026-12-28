@@ -17,6 +17,7 @@ import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { formatBytes } from "../../lib/format.ts";
+import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Filled, fieldProblem, fill, type LostFiles } from "./form-fill.ts";
 
 export function FormFill({
@@ -25,6 +26,7 @@ export function FormFill({
   disabled,
   group,
   lost,
+  holds,
   onFill,
 }: {
   fields: readonly Field[];
@@ -35,12 +37,16 @@ export function FormFill({
   group: boolean;
   /** Files the page can't read any more, whose fields need another one (decision 0220). */
   lost: LostFiles;
+  /** Whether a typed text would be lost with the tab: until it is delivered. */
+  holds: boolean;
   /** Every field's item once every field is filled and fits, else undefined. */
   onFill: (items: File[] | undefined) => void;
 }) {
   const { t } = useI18n();
   const [values, setValues] = useState<Filled[]>([]);
   const [tooBig, setTooBig] = useState<"tooBig" | "groupTooBig" | "">("");
+  // Also once the submission stopped or its link closed: the text can still be copied (0250).
+  useLeaveWarning(holds && fields.some((f, i) => f.kind === "text" && values[i]));
   const change = (i: number, value: Filled) => {
     const next = [...values];
     next[i] = value;

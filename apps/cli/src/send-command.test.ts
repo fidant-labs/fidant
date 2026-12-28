@@ -689,6 +689,7 @@ async function linkedWith(events: Pick<NodeJS.Process, "on" | "once" | "off">) {
 for (const [signal, exit] of [
   ["SIGHUP", 129],
   ["SIGINT", 130],
+  ["SIGQUIT", 131],
   ["SIGTERM", 143],
 ] as const) {
   test(`${signal} without the menu closes the socket, then exits ${exit} with no outcome line`, async (t) => {
@@ -987,6 +988,54 @@ test("a status line while the Name: line is open goes above it, and the line is 
   assert.equal(run.err.text, `${ERASE_LINE}Anna: opened the link. Connecting…\n${drawLine("Bo")}`);
   run.keys.type("\x03");
   assert.equal(await run.code, 130);
+});
+
+test("a first link that can't be written ends the run at once with exit 1", async () => {
+  const f = fakes();
+  let err = "";
+  const written: string[] = [];
+  const code = await runSend({
+    paths: [join(dir, "file.txt")],
+    names: ["Anna", "Bo"],
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
+    waitMs: WAIT_MS,
+    sender: f.seams,
+    io: {
+      out(line) {
+        if (written.push(line) === 2) {
+          throw new Error("the link can't be written to stdout");
+        }
+      },
+      err: { write: (text) => (err += text) },
+    },
+  });
+  assert.equal(code, EXIT.error);
+  assert.equal(err, "Could not start sending: the link can't be written to stdout\n");
+});
+
+test("a link added with + that can't be written ends alone, and the others go on", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"]);
+  run.out.push = () => {
+    throw new Error("the link can't be written to stdout");
+  };
+  run.err.text = "";
+  run.keys.type("+Bo\r");
+  assert.ok(
+    run.err.text.endsWith("Bo: the link can't be written to stdout\nBo: the transfer failed.\n"),
+    run.err.text,
+  );
+  await tick();
+  assert.equal(
+    run.f.sent.findLast((m) => m.t === "host")?.links.length,
+    1,
+    "only Anna's is hosted",
+  );
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.failed);
+  assert.match(run.err.text, /Anna: nobody took the file in time\.\n$/);
 });
 
 test("the run ends when every recipient has, even with the Name: line open", async (t) => {

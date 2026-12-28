@@ -29,6 +29,9 @@ export function I18nProvider({
           return;
         }
         rememberLanguage(next);
+        // Laid out before the text changes: in one layout, WebKit keeps back the scroll that holds the page still, and makes it under the next press.
+        document.documentElement.lang = next;
+        document.documentElement.getBoundingClientRect();
         setLangState(next);
         const path = localizedPath(location.pathname, next);
         if (path !== location.pathname) {
