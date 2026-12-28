@@ -450,6 +450,12 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller allt du tar emot i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
+    notSaved: (files: number) =>
+      files > 1
+        ? `${files} filer är inte sparade än. Ladda ner dem innan du stänger fliken.`
+        : "En fil är inte sparad än. Ladda ner den innan du stänger fliken.",
+    noneLeft: "Inget kvar att ladda ner.",
+    downloaded: "Nedladdad",
     held: "Visas när du har kontrollerat vem som skickade det.",
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
@@ -459,7 +465,8 @@ export const transfer: TransferText = {
       verified:
         "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
       answersTitle: "Här är svaren",
-      answersNotSaved: "Textsvar sparas inte någonstans. Kopiera dem innan du stänger fliken.",
+      answersNotSaved:
+        "Textsvar sparas inte någonstans. Kopiera dem innan du stänger fliken eller börjar om.",
     },
     sent: {
       title: "Du har fått något",
@@ -496,6 +503,7 @@ export const transfer: TransferText = {
     receivingCaption: (keepOpen: string) =>
       `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
+    unsavedTitle: "Mottaget men inte sparat än",
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
@@ -531,6 +539,8 @@ export const transfer: TransferText = {
       offer: "Redo när du är",
       save: "Välj var du vill spara",
       checked: "Kontrollerat och oförändrat",
+      unsaved: (files: number) =>
+        files > 1 ? "Tryck på Ladda ner för varje fil" : "Tryck på Ladda ner för att spara filen",
       stopped: "Inte mottaget",
     },
     notify: {
@@ -540,6 +550,8 @@ export const transfer: TransferText = {
       sentBody: "Något väntar på dig.",
       saveTitle: "Välj var du vill spara",
       saveBody: "Nedladdningen börjar när du har valt.",
+      unsavedBody: (files: number) =>
+        `Öppna fliken för att ladda ner ${files > 1 ? "filerna" : "filen"}.`,
       doneBody: (secrets: number) =>
         secrets > 1
           ? "Öppna fliken för att se dem."

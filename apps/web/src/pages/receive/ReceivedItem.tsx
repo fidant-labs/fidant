@@ -101,15 +101,19 @@ export function SaveLink({
   name,
   label,
   auto = true,
+  saved = false,
   onSave,
 }: {
   blob: Blob;
   name: string;
   label: string;
   auto?: boolean;
+  /** The button was pressed before: it says Downloaded, and still downloads. */
+  saved?: boolean | undefined;
   /** The button was pressed. */
   onSave?: () => void;
 }) {
+  const { t } = useI18n();
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
   const anchor = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
@@ -127,7 +131,7 @@ export function SaveLink({
       download={name}
       onClick={onSave}
     >
-      {label}
+      {auto ? label : <SwapLabel idle={label} active={t.receive.downloaded} on={saved} />}
     </a>
   );
 }
