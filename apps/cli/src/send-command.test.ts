@@ -287,7 +287,7 @@ test("a CLI older than the recipient's page exits 21 and names its upgrade", asy
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
     run.err.text.endsWith(
-      "This CLI is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+      "This CLI is older than the recipient's page; upgrade it with brew upgrade fidant-labs/tap/fidant.\n",
     ),
   );
   assert.equal(run.out.length, 1, "stdout holds only the link");
@@ -473,7 +473,7 @@ test("a frame version mismatch ends a named recipient with the menu's words afte
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
     run.err.text.includes(
-      "Anna: this CLI is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+      "Anna: this CLI is older than the recipient's page; upgrade it with brew upgrade fidant-labs/tap/fidant.\n",
     ),
   );
   assert.ok(run.err.text.includes("Bo: the recipient's page is older; they should reload it.\n"));

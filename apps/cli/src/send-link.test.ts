@@ -20,7 +20,7 @@ const { linkId, secret, url } = createLink(ORIGIN);
 const good = { linkId, secret };
 const other = createLink("https://files.example:8443").url;
 const otherProblem =
-  "The send link is for https://files.example:8443, not https://fidant.se: pass --origin https://files.example:8443 to receive from it.";
+  "The send link is for https://files.example:8443, not https://fidant.se. That is another site, which would then serve the transfer: pass --origin https://files.example:8443 only if you trust it.";
 
 test("a send link gives its ID and secret, with white space around it", () => {
   for (const text of [url, `${url}\n`, `${url}\r\n`, `\n  ${url}\t\n\n`]) {

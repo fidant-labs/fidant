@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -341,7 +341,7 @@ const killScript =
 
 /**
  * Makes the test's own directory, mounted at /cli/<dir> in the CLI's container, with the file,
- * if any, under its own name and the server's certificate as cert.pem.
+ * if any, under its own name and the server's and the relays' certificates as cert.pem.
  */
 async function cliDir(file?: {
   name: string;
@@ -349,14 +349,18 @@ async function cliDir(file?: {
 }): Promise<{ dir: string; inside: string }> {
   const cert = process.env.FIDANT_E2E_SERVER_CERT;
   const shared = process.env.FIDANT_E2E_CLI_DIR;
-  if (!cert || !shared) {
-    throw new Error("The stack names no server certificate or CLI directory.");
+  const relay = process.env.FIDANT_E2E_COTURN_DIR;
+  if (!cert || !shared || !relay) {
+    throw new Error("The stack names no server certificate, relay certificate or CLI directory.");
   }
   const dir = await mkdtemp(join(shared, "run-"));
   if (file) {
     await writeFile(join(dir, file.name), file.bytes);
   }
-  await copyFile(cert, join(dir, "cert.pem"));
+  const certs = await Promise.all(
+    [cert, join(relay, "turn.crt")].map((at) => readFile(at, "utf8")),
+  );
+  await writeFile(join(dir, "cert.pem"), certs.join("\n"));
   return { dir, inside: `/cli/${basename(dir)}` };
 }
 

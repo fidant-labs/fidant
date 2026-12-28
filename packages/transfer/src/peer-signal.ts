@@ -8,7 +8,9 @@
 // it like a candidate for another ICE username fragment.
 //
 // The closed marker has the same form, with "fidant-closed", so a sender from before it drops it the
-// same way. A group link's card that takes no more seals it as its only signal (decision 0227).
+// same way. A group link's card that takes no more seals it as its only signal (decision 0227). Its
+// sdpMid names the answer the card has from that sender (decision 0236), which a sender from before
+// that doesn't read.
 
 import { decodeBase64url } from "./base64url.ts";
 
@@ -150,18 +152,18 @@ export function markedVersion(payload: SignalPayload): number | undefined {
 const CLOSED = "fidant-closed";
 
 /** What a group link that takes no more submissions tells a late sender (decision 0227). */
-export function closedMarker(): SignalPayload {
+export function closedMarker(answer: string): SignalPayload {
   return {
     kind: "ice",
-    candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: CLOSED },
+    candidate: { candidate: "", sdpMid: answer, sdpMLineIndex: null, usernameFragment: CLOSED },
   };
 }
 
-/** Whether a signal is a closed marker. */
-export function isClosedMarker(payload: SignalPayload): boolean {
-  return (
-    payload.kind === "ice" &&
+/** What a closed marker names, "" for one from before decision 0236, or undefined for any other signal. */
+export function closedAnswer(payload: SignalPayload): string | undefined {
+  return payload.kind === "ice" &&
     payload.candidate?.candidate === "" &&
     payload.candidate.usernameFragment === CLOSED
-  );
+    ? (payload.candidate.sdpMid ?? "")
+    : undefined;
 }

@@ -24,6 +24,9 @@
 // - ICE credentials: the library builds `turn:<user>:<password>@<host>` from them and reads that
 //   again, so an "@" in one, which the signaling server picks, would name another host. Here both
 //   are percent-encoded, which the library undoes after it has split the URL.
+// - A relay over TCP or TLS: the library takes TURN over UDP alone, so it gets such a relay as a
+//   UDP one on loopback (relay-bridge.ts). It takes two TURN servers, in random order: the first
+//   UDP one and that one.
 // - close() releases the connection's relay addresses, which the library leaves open (relay-release.ts).
 // - Candidates of an offer: libdatachannel 0.24.6 can lose a connection whose recipient reaches it
 //   while it applies the answer (FID-973). So the offer names no address here, and the candidates
@@ -42,6 +45,7 @@ import { createSocket, type SocketOptions } from "node:dgram";
 import { once } from "node:events";
 import { candidateAt } from "@fidant/transfer/peer";
 import { RTCPeerConnection as Polyfill } from "node-datachannel/polyfill";
+import { bridgeRelay, type RelayBridge } from "./relay-bridge.ts";
 import { releaseRelay } from "./relay-release.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -79,9 +83,31 @@ async function freePort(): Promise<number | undefined> {
   return undefined;
 }
 
+/** The servers as the library can use them, and the bridge that one of them is, if any. */
+function forLibrary(iceServers: RTCIceServer[]) {
+  const all = iceServers.flatMap(({ urls, username = "", credential = "" }) =>
+    [urls].flat().map((url) => ({
+      urls: url,
+      username: encodeURIComponent(username),
+      credential: encodeURIComponent(credential),
+    })),
+  );
+  const isTcp = ({ urls }: { urls: string }) => /^turns:|\?transport=tcp$/.test(urls);
+  const tcp = all.find(isTcp);
+  const bridge = tcp && bridgeRelay(tcp.urls);
+  if (!tcp || !bridge) {
+    return { servers: all, bridge: undefined };
+  }
+  const udp = all.find((server) => server.urls.startsWith("turn:") && !isTcp(server));
+  const stun = all.filter(({ urls }) => urls.startsWith("stun:"));
+  return { servers: [...stun, ...(udp ? [udp] : []), { ...tcp, urls: bridge.url }], bridge };
+}
+
 class NodeRTCPeerConnection extends Polyfill {
   /** The servers it may hold a relay address on, until it is closed. */
   #servers: RTCIceServer[] | undefined;
+
+  #bridge: RelayBridge | undefined;
 
   /** Our own candidates, until a remote description is applied. */
   #held: Event[] | undefined = [];
@@ -91,18 +117,16 @@ class NodeRTCPeerConnection extends Polyfill {
     const certificate = certificates?.[0];
     const pem = certificate && pems.get(certificate);
     const port = certificate && ports.get(certificate);
+    const { servers, bridge } = forLibrary(iceServers ?? []);
     super({
       ...rest,
-      iceServers: iceServers?.map(({ urls, username = "", credential = "" }) => ({
-        urls,
-        username: encodeURIComponent(username),
-        credential: encodeURIComponent(credential),
-      })),
+      iceServers: servers,
       ...pem,
       ...(port && { portRangeBegin: port, portRangeEnd: port }),
       disableFingerprintVerification: false,
     } as RTCConfiguration);
     this.#servers = iceServers;
+    this.#bridge = bridge;
     if (certificate) {
       ports.delete(certificate);
     }
@@ -110,11 +134,19 @@ class NodeRTCPeerConnection extends Polyfill {
 
   /** libdatachannel writes candidates as SDP lines, "a=candidate:…"; browsers expect "candidate:…". */
   override dispatchEvent(event: Event): boolean {
+    const candidate = (event as RTCPeerConnectionIceEvent).candidate;
+    if (candidate) {
+      const [at, type] = candidateAt(candidate.candidate);
+      if (type === "relay") {
+        this.#bridge?.skip();
+      } else if (type === "srflx" && this.#bridge?.isOwn(at)) {
+        return true;
+      }
+    }
     if (this.#held && event.type === "icecandidate") {
       this.#held.push(event);
       return true;
     }
-    const candidate = (event as RTCPeerConnectionIceEvent).candidate;
     if (event.type === "icecandidate" && candidate?.candidate.startsWith("a=")) {
       const fixed = {
         candidate: candidate.candidate.slice(2),
@@ -137,10 +169,11 @@ class NodeRTCPeerConnection extends Polyfill {
     const relays = own
       .map(candidateAt)
       .flatMap(([at, type]) => (type === "relay" ? (at.split(" ")[0] ?? []) : []));
-    if (this.#servers && port && relays.length > 0) {
-      releaseRelay(Number(port), relays, this.#servers);
+    if (this.#servers && (this.#bridge || relays.length > 0)) {
+      releaseRelay(Number(port ?? 0), relays, this.#servers, this.#bridge);
     }
     this.#servers = undefined;
+    this.#bridge = undefined;
   }
 
   override get localDescription(): RTCSessionDescription {
