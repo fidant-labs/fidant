@@ -2717,6 +2717,9 @@ test("Remove and Request another file ask first while a file isn't downloaded", 
   // A wrong fingerprint can be corrected, so the file it holds isn't lost yet.
   await fingerprint(page).fill("x");
   await expect(download).toHaveCount(0);
+  // The logo's arc: neither the green dot nor the check while a reply is held (decision 0245).
+  const icon = page.locator('link[rel="icon"][type="image/svg+xml"]');
+  await expect(icon).toHaveAttribute("href", /M11\.25/);
   await page.getByRole("button", { name: "Remove Person 1" }).click();
   await expect(anyway).toBeVisible();
   await fingerprint(page).fill("");

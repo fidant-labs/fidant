@@ -434,7 +434,7 @@ export const traces = {
           ],
           [
             "",
-            "The tab's icon as it last was, a green dot while the transfer was open or a file waited to be downloaded, a check after that or a red stop sign where the page needed a secure connection, in the browser's store of page icons, beside the history entry of each page that tab showed, the link included, until history is cleared. In our test on a computer, Chrome kept the last icon, Firefox and Safari seemed to keep only the one a page opened with, and a private window in each kept none. Other browsers were not tested. If they chose Light or Dark under Theme, a logo kept there shows that choice, which the browser keeps anyway.",
+            "The tab's icon as it last was, a green dot while the transfer was open or a file waited to be downloaded, a check after that, the logo while the page held back a reply to a request, or a red stop sign where the page needed a secure connection, in the browser's store of page icons, beside the history entry of each page that tab showed, the link included, until history is cleared. In our test on a computer, Chrome kept the last icon, Firefox and Safari seemed to keep only the one a page opened with, and a private window in each kept none. Other browsers were not tested. If they chose Light or Dark under Theme, a logo kept there shows that choice, which the browser keeps anyway.",
           ],
           [
             "",

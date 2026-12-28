@@ -12,13 +12,15 @@
 
 import type { Theme } from "../theme.ts";
 
-/** `unsaved`: done, but a file that arrived is only in the page's memory, and was never downloaded. */
-export type TransferStatus = "idle" | "active" | "unsaved" | "done";
+/** `unsaved`: done, but a file that arrived is only in the page's memory, and was never downloaded. `held`: a reply arrived, and the page holds it back, so its icon is the logo (decision 0245). */
+export type TransferStatus = "idle" | "active" | "unsaved" | "held" | "done";
 export type TabIcon = TransferStatus | "insecure";
 
-/** One status for the whole tab: an open transfer outranks a finished one, whose file left to download outranks the rest. */
+/** One status for the whole tab: an open transfer outranks a finished one, whose file left to download outranks a held reply, and that the rest. */
 export function overallStatus(statuses: readonly TransferStatus[]): TransferStatus {
-  return (["active", "unsaved", "done"] as const).find((s) => statuses.includes(s)) ?? "idle";
+  return (
+    (["active", "unsaved", "held", "done"] as const).find((s) => statuses.includes(s)) ?? "idle"
+  );
 }
 
 // The same drawing and colours as public/favicon.svg, which a test checks.
@@ -38,7 +40,7 @@ const LOGO: Record<Theme, string> = {
   dark: tile(DARK, MARK),
 };
 
-const ICON: Record<Exclude<TabIcon, "idle" | "unsaved">, string> = {
+const ICON: Record<Exclude<TabIcon, "idle" | "unsaved" | "held">, string> = {
   // The header's live dot (emerald-500) with its ring held still: a browser draws only the first
   // frame of an SVG icon. No tile, so it reads on a light or a dark tab bar.
   active:
@@ -53,7 +55,10 @@ const ICON: Record<Exclude<TabIcon, "idle" | "unsaved">, string> = {
 };
 
 export function faviconHref(status: TabIcon, theme: Theme = "system"): string {
-  const body = status === "idle" ? LOGO[theme] : ICON[status === "unsaved" ? "active" : status];
+  const body =
+    status === "idle" || status === "held"
+      ? LOGO[theme]
+      : ICON[status === "unsaved" ? "active" : status];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${body}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }

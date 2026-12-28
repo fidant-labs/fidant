@@ -4,7 +4,7 @@ import { transfer as en, type TransferText } from "../../i18n/site-transfer-en.t
 import { transfer as sv } from "../../i18n/site-transfer-sv.ts";
 import { createTraceLog, record } from "../../lib/trace-log.ts";
 import type { View } from "../receive/view.ts";
-import { type BarLink, linkTraces, requestBar, waits } from "./request-bar.ts";
+import { type BarLink, linkTraces, requestBar, tabStatus, waits } from "./request-bar.ts";
 
 const offer = { from: "", name: "x", type: "", size: 100, text: false };
 const waiting: View = { s: "connecting", waiting: true };
@@ -219,4 +219,19 @@ test("the traces are each link's under its name, a group's in one list by time",
     linkTraces([link(1, [waiting])]).map(({ name }) => name),
     [undefined],
   );
+});
+
+test("the tab hears that a reply is held once it has arrived, texts too", () => {
+  for (const view of [arrived(), text]) {
+    assert.equal(tabStatus("done", true, held(1, view).pages), "held");
+    assert.equal(tabStatus("done", false, held(1, view).pages), "held");
+  }
+  assert.equal(tabStatus("done", true, link(1, [arrived()]).pages), "unsaved");
+  assert.equal(tabStatus("done", false, link(1, [text]).pages), "done");
+  // A file that is downloaded already can't be held.
+  assert.equal(tabStatus("done", false, held(1, arrived(true)).pages), "done");
+  // While the link is open, the tab shows an open transfer.
+  assert.equal(tabStatus("active", false, held(1, { s: "offer", offer }).pages), "active");
+  // A group that stopped has no page left.
+  assert.equal(tabStatus("done", true, []), "unsaved");
 });

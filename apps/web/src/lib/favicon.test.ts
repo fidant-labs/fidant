@@ -9,6 +9,8 @@ test("an open transfer outranks a finished one, and a finished one outranks none
   assert.equal(overallStatus(["idle", "idle", "idle"]), "idle");
   assert.equal(overallStatus(["idle", "done", "idle"]), "done");
   assert.equal(overallStatus(["done", "unsaved", "idle"]), "unsaved");
+  assert.equal(overallStatus(["done", "held", "idle"]), "held");
+  assert.equal(overallStatus(["held", "unsaved"]), "unsaved");
   assert.equal(overallStatus(["done", "idle", "active", "unsaved"]), "active");
 });
 
@@ -42,6 +44,7 @@ test("the logo follows the site's theme: black tile in light, light tile in dark
   const system = svg(faviconHref("idle", "system"));
   assert.ok(system.includes("@media (prefers-color-scheme:dark){rect{fill:#f5f5f5}"));
   assert.equal(faviconHref("idle"), faviconHref("idle", "system"));
+  assert.equal(faviconHref("held", "dark"), faviconHref("idle", "dark"), "nothing green");
 });
 
 test("a status icon looks the same in either theme", () => {

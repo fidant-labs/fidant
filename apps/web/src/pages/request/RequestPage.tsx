@@ -53,7 +53,7 @@ import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from ".
 import { answering, MAX_REQUEST_LINKS, TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
-import { type BarLink, linkTraces, requestBar, waits } from "./request-bar.ts";
+import { type BarLink, linkTraces, requestBar, tabStatus, waits } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -380,16 +380,19 @@ export function RequestPage({
     closed.map(({ key }) => key),
     open.length,
   );
-  useEffect(() => {
-    onStatus(
-      overallStatus(
-        links.map((link) =>
-          unsaved[link.key] ? "unsaved" : (statuses[link.key] ?? (preview ? "idle" : "active")),
-        ),
+  const status = overallStatus(
+    links.map(({ key }) =>
+      tabStatus(
+        statuses[key] ?? (preview ? "idle" : "active"),
+        unsaved[key] === true,
+        Object.values(pages[key] ?? {}),
       ),
-    );
+    ),
+  );
+  useEffect(() => {
+    onStatus(status);
     return () => onStatus("idle");
-  }, [onStatus, links, statuses, unsaved]);
+  }, [onStatus, status]);
   // Closing or reloading the tab ends every request, so ask first while any link is not done. The
   // receive page asks too while it waits or receives, or, once done, while it holds a file never
   // downloaded; this also covers its problem views, from which the same request can still wait again,

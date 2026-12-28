@@ -2,6 +2,7 @@
 
 import type { NamedLogs } from "../../components/TraceDrawer.tsx";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
+import type { TransferStatus } from "../../lib/favicon.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { createTraceLog } from "../../lib/trace-log.ts";
 import { barOf, holdsBack, holdsUnsaved, type LinkPage } from "../receive/view.ts";
@@ -23,6 +24,14 @@ export type BarLink = {
 /** Whether the link still needs the tab: it isn't done, and no Decline has ended its wait (decision 0247). */
 export const waits = ({ done, pages }: BarLink): boolean =>
   !done && !pages.some(({ view }) => view.s === "declined");
+
+/** What the tab hears of a link whose card says `status`: also whether what arrived is held back or left to download. */
+export const tabStatus = (
+  status: TransferStatus,
+  unsaved: boolean,
+  pages: readonly LinkPage[],
+): TransferStatus =>
+  status !== "done" ? status : pages.some(holdsBack) ? "held" : unsaved ? "unsaved" : "done";
 
 /** What a link may need the person for, the most pressing first: each gives the bar's words, or undefined. */
 const NEEDS: readonly ((t: TransferText, link: BarLink) => string | undefined)[] = [
