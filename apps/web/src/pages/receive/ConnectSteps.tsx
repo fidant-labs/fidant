@@ -12,6 +12,7 @@ import { FormField, FormRows } from "../../components/form.tsx";
 import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
+import { useOffline } from "../../lib/use-offline.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import type { HeadingTag, View } from "./view.ts";
 
@@ -27,6 +28,7 @@ export function ConnectingStep({
 }) {
   const { t } = useI18n();
   const [long, setLong] = useState(false);
+  const offline = useOffline();
   useEffect(() => {
     if (!view.asking) {
       return;
@@ -73,10 +75,14 @@ export function ConnectingStep({
         </Heading>
         {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
         <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
-          {view.asking ? t.receive.askingRelay : view.waiting && t.receive.waiting.body}
+          {offline
+            ? t.receive.ownNetwork.connecting
+            : view.asking
+              ? t.receive.askingRelay
+              : view.waiting && t.receive.waiting.body}
         </p>
         <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
-          {view.asking && long && t.receive.askingLong}
+          {view.asking && long && !offline && t.receive.askingLong}
         </p>
       </div>
       {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}

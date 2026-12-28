@@ -455,6 +455,14 @@ export const transfer = {
   },
   receive: {
     connecting: "Connecting to the sender…",
+    /** While the browser says that the recipient's own device is offline. */
+    ownNetwork: {
+      title: "Your device is offline",
+      connecting: "Your device is offline. Connect it to the internet to go on.",
+      offline: "Connect it to the internet, then try again.",
+      receiving:
+        "Connect it to the internet, then try again. If the link still works, the download can continue where it stopped.",
+    },
     askingRelay:
       "Couldn't connect directly. Waiting for the sender to allow our relay. They must have Fidant open and answer there.",
     /** After a minute of `askingRelay`. */

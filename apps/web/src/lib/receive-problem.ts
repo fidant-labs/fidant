@@ -42,3 +42,20 @@ export function refusedProblem(
     ? { s: "failed", problem: "senderBusy" }
     : { s: "refused", problem: reason };
 }
+
+/** Which words an offline device gets in place of a problem that its own network can have caused. */
+export function networkProblem(problem: string): "offline" | "receiving" | undefined {
+  switch (problem) {
+    case "connect":
+    case "noRelay":
+    case "server":
+    case "lost":
+    case "offline":
+      return "offline";
+    case "lostReceiving":
+    case "offlineReceiving":
+      return "receiving";
+    default:
+      return undefined;
+  }
+}

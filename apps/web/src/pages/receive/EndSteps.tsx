@@ -7,6 +7,8 @@ import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
+import { networkProblem } from "../../lib/receive-problem.ts";
+import { useOffline } from "../../lib/use-offline.ts";
 import { Heading } from "./parts.tsx";
 import type { HeadingTag, ProblemKey, View } from "./view.ts";
 
@@ -94,7 +96,11 @@ export function FailedStep({
   onWaitAgain(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemText(t, view);
+  const { title, ...own } = t.receive.ownNetwork;
+  const network = useOffline() ? networkProblem(view.problem) : undefined;
+  const problem: ProblemText = network
+    ? { title, body: own[view.text ? "offline" : network] }
+    : problemText(t, view);
   return (
     <>
       <Problem {...problem} heading={heading} />

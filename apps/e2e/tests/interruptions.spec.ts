@@ -482,6 +482,31 @@ test("a recipient removed mid-download hears that the link may have ended, and T
   await expect(recipient.getByText("The link can't be used now")).toBeVisible();
 });
 
+test("a recipient whose own network is down reads that, and goes on once it is back", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const link = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna"));
+  const recipient = await demo.open("recipient");
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+
+  await recipient.context().setOffline(true);
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(recipient.getByRole("heading", { name: "Your device is offline" })).toBeVisible();
+  await recipient.getByRole("button", { name: "Try again" }).click();
+  await expect(recipient.getByRole("heading", { name: "Connecting to the sender…" })).toBeVisible();
+  const offline = recipient.getByText("Your device is offline.");
+  await expect(offline).toBeVisible();
+
+  await recipient.context().setOffline(false);
+  await expect(offline).toHaveCount(0);
+  await expect(takeButton(recipient)).toBeVisible({ timeout: 30_000 });
+});
+
 test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({
   demo,
   leaks,

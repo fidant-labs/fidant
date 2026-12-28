@@ -402,6 +402,13 @@ export const transfer: TransferText = {
   },
   receive: {
     connecting: "Ansluter till avsändaren…",
+    ownNetwork: {
+      title: "Din enhet är offline",
+      connecting: "Din enhet är offline. Anslut den till internet för att fortsätta.",
+      offline: "Anslut den till internet och försök sedan igen.",
+      receiving:
+        "Anslut den till internet och försök sedan igen. Om länken fortfarande fungerar kan nedladdningen fortsätta där den avbröts.",
+    },
     askingRelay:
       "Det gick inte att ansluta direkt. Väntar på att avsändaren tillåter vårt relä. Avsändaren måste ha Fidant öppet och svara där.",
     askingLong: "Det här tar tid. Kontakta avsändaren och be om ett svar i Fidant.",
