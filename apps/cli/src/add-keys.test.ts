@@ -196,6 +196,18 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
   });
 }
 
+for (const event of ["end", "error"]) {
+  test(`a terminal that goes away (${event}) costs only +, not the run`, () => {
+    const r = started();
+    r.type("+Bo");
+    r.stdin.emit(event, new Error("read EIO"));
+    assert.ok(r.restored());
+    assert.deepEqual(r.exits, []);
+    r.reader.log("Sent.");
+    assert.equal(r.written.at(-1), "Sent.\n");
+  });
+}
+
 test("a reader that can't take the terminal gives everything back and throws", () => {
   const term = fakeTerminal();
   term.stdin.resume = () => {

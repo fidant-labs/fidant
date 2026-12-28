@@ -221,3 +221,14 @@ test("it asks again on the same terminal, with its own 500 ms", async (t) => {
   assert.deepEqual(term.written, [SHOWN, QUESTION, SHOWN, QUESTION]);
   assert.ok(term.restored());
 });
+
+for (const event of ["end", "error"]) {
+  test(`a terminal that goes away at the question (${event}) ends the run as one that can't be read`, async (t) => {
+    const term = fakeTerminal(t);
+    const asked = term.ask();
+    await term.tick(500);
+    term.stdin.emit(event, new Error("read EIO"));
+    assert.equal(await asked, false);
+    assert.deepEqual(term.ends, ["unreadable restored=true"]);
+  });
+}
