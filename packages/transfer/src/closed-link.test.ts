@@ -144,6 +144,39 @@ test("a refused join asks again after 5 s, and a server that doesn't know it is 
   assert.equal(h.sockets.length, 2);
 });
 
+test("a sender that left before the answer landed stops nothing: the card joins again", async (t) => {
+  const h = await closedLink(t);
+  h.pair(h.joined());
+  h.last().receive({ t: "error", code: "not-on-link" });
+  assert.equal(h.last().closed, true);
+  t.mock.timers.tick(5000);
+  assert.equal(h.sockets.length, 2);
+
+  // The error can also come after `host-gone`, on the socket that is closing.
+  h.pair(h.joined());
+  const old = h.last();
+  old.receive({ t: "host-gone" });
+  old.receive({ t: "error", code: "not-on-link" });
+  t.mock.timers.tick(1000);
+  assert.equal(h.sockets.length, 3);
+});
+
+test("a socket that drops and opens again joins anew, and an answer still being sealed goes nowhere", async (t) => {
+  const h = await closedLink(t);
+  const first = h.joined();
+  h.pair(first);
+  h.key(await h.sender());
+  const second = h.joined();
+  assert.notEqual(second, first);
+  assert.equal(await h.answer(), undefined);
+  // The first pairing's time limit went with its socket.
+  t.mock.timers.tick(5000);
+  assert.equal(h.last().closed, false);
+  h.pair(second);
+  h.key(await h.sender());
+  assert.ok(await h.answer());
+});
+
 test("stopping sends nothing more, also while the answer is being sealed", async (t) => {
   const h = await closedLink(t);
   h.pair(h.joined());

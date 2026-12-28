@@ -47,7 +47,13 @@ export function answerClosed(options: {
     timer = setTimeout(round, delay);
   };
 
-  const answer = async (own: SignalingClient, attempt: string, data: string) => {
+  /** Sends the answer, unless `current` says that its attempt is over by the time it is sealed. */
+  const answer = async (
+    own: SignalingClient,
+    attempt: string,
+    data: string,
+    current: () => boolean,
+  ) => {
     const jobKey = parseJobKey(data);
     if (jobKey === undefined) {
       return;
@@ -56,7 +62,7 @@ export function answerClosed(options: {
       const secret = await deriveRequestSecret(keys, "recipient", linkId, jobKey);
       const key = await deriveSignalKey(secret, linkId);
       const sealed = await sealSignal(key, linkId, attempt, "r", closedMarker());
-      if (signaling === own) {
+      if (current()) {
         own.send({ t: "relay", link: linkId, data: sealed });
       }
     } catch {
@@ -78,6 +84,10 @@ export function answerClosed(options: {
       own.send({ t: "join", link: linkId, attempt, wait: true, group: true, closed: true });
     });
     own.subscribe((message) => {
+      // A socket that is closing still delivers, such as an error after `host-gone`.
+      if (signaling !== own) {
+        return;
+      }
       switch (message.t) {
         case "joined":
           paired = true;
@@ -87,7 +97,8 @@ export function answerClosed(options: {
           // The sender's first relay is its key (request.ts).
           if (paired && !keyed) {
             keyed = true;
-            void answer(own, attempt, message.data);
+            const pairing = attempt;
+            void answer(own, pairing, message.data, () => signaling === own && attempt === pairing);
           }
           break;
         case "host-gone":
@@ -97,7 +108,12 @@ export function answerClosed(options: {
           again(RETRY_MS);
           break;
         case "error":
-          drop();
+          // `not-on-link` after a sender that left before its answer came, and any other but the older server's.
+          if (message.code === "bad-message") {
+            drop();
+          } else {
+            again(RETRY_MS);
+          }
           break;
       }
     });
