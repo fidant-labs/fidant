@@ -1506,6 +1506,84 @@ test.describe("submitting to a request with the CLI", () => {
       expect(joins, "no pairing more").toHaveLength(3);
     });
 
+    test("fidant request --group asks for a text, a file and choices, and a page and fidant submit answer them", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // fidant request takes --text, --choice and --multi-choice after 0.28.0 (decision 0232).
+      needsCliAfter("0.28.0");
+      const files = ["one", "two"].map((name) =>
+        leaks.watch(canaryFile(canary.fork(name), { size: 31_000 })),
+      );
+      const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+      leaks.watchContent("text", text);
+      const { lunch, days } = makeChoices(leaks, canary);
+      const fileLabel = makeLabel(leaks, canary, "Signed contract");
+      const codeLabel = makeLabel(leaks, canary, "Door code");
+      const from = makeName(leaks, canary, "Anna");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      // Not the options: the CLI prints none, and saves each pick in a file.
+      const { cli, folder } = await request(
+        proxy,
+        [...files.map(({ name }) => name), from, fileLabel, codeLabel, lunch.label, days.label],
+        ...["--group", "--stop-after", "2", "--text", codeLabel],
+        ...["--choice", [lunch.label, ...lunch.options].join("\n"), "--file", fileLabel],
+        ...["--multi-choice", [days.label, ...days.options].join("\n")],
+      );
+      const link = await cli.link;
+      const [onPage, inCli] = files as [CanaryFile, CanaryFile];
+      const sender = await openSubmit(demo, link, "sender");
+      const labels = [codeLabel, lunch.label, fileLabel, days.label];
+      await sender.getByLabel(codeLabel).fill(text);
+      await sender.getByRole("radio", { name: lunch.pick }).check();
+      await chooseFor(sender, fileLabel, onPage);
+      for (const pick of days.pick.split("\n")) {
+        await sender.getByRole("checkbox", { name: pick }).check();
+      }
+      await sender.getByLabel("Your name").fill(from);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      await expect(submitted(sender)).toBeVisible();
+
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const [path = ""] = await written([inCli]);
+      const job = startCli(proxyB.origin, proxyB.cert, path, {
+        yes: false,
+        args: [
+          ...["submit", requestAt(proxyB, link), "--secret"],
+          ...["--pick", lunch.pick, "--pick", days.pick],
+        ],
+        stdin: text,
+      });
+      track(job, []);
+      const sent = await job.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      const saved = files.map(({ name }, i) => {
+        const suffix = i === 0 ? "" : ` (${i})`;
+        return [
+          `${codeLabel}${suffix}.txt`,
+          `${lunch.label}${suffix}.txt`,
+          name,
+          `${days.label}${suffix}.txt`,
+        ];
+      });
+      const lines = saved.flatMap((names) =>
+        names.map((name, i) => `${labels[i]}\t${join(folder, name)}\n`),
+      );
+      expect(ended.stdout).toBe(`${link}\n${lines.join("")}`);
+      expect(ended.stderr).toContain("Saved 2 submissions.");
+      for (const [i, names] of saved.entries()) {
+        const held = await Promise.all(names.map((name) => readFile(join(folder, name))));
+        const wanted = [text, lunch.pick, files[i]?.bytes ?? "", days.pick];
+        expect(held.map(sha256Hex)).toEqual(wanted.map((bytes) => sha256Hex(Buffer.from(bytes))));
+      }
+      expect((await readdir(folder)).sort()).toEqual(saved.flat().sort());
+    });
+
     test("a sender that never sends its key keeps nobody else out of a fidant request --group link", async ({
       demo,
       leaks,
