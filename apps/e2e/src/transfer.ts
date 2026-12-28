@@ -314,7 +314,7 @@ export const checkDialog = (sender: Page, name: string) =>
 export const MISMATCHED =
   "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.";
 export const MISMATCHED_BEFORE =
-  "The numbers didn't match before. Someone may be in between, so check every digit.";
+  "The number was marked as different before. Someone may be in between, so check every digit.";
 
 /** The safety number in the sender's dialog for `name`, once it shows. */
 export async function senderNumber(sender: Page, name: string): Promise<string> {

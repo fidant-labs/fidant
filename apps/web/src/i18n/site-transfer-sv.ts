@@ -310,10 +310,11 @@ export const transfer: TransferText = {
       compareFor: (name: string) => `Jämför nummer för ${name}`,
       waiting: "Väntar på att de också bekräftar",
       differed:
-        "Inget skickades, men länken fungerar fortfarande. Be dem trycka på Försök igen och jämför sedan det nya numret.",
+        "Inget skickades, men länken fungerar fortfarande. Be dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.",
       mismatched:
-        "Svaret var att kontrollnumret skiljer sig. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
-      mismatchedBefore: "Numren stämde inte förut. Någon kan vara emellan, så jämför varje siffra.",
+        "Kontrollnumret markerades som felaktigt. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
+      mismatchedBefore:
+        "Numret markerades som felaktigt förut. Någon kan vara emellan, så jämför varje siffra.",
       expired:
         "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
       limit: (times: number, channel: string | undefined, warned: boolean) =>

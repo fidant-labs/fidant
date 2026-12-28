@@ -190,7 +190,7 @@ const errorMessages: Record<Extract<ReceiverEnd, { type: "error" }>["problem"], 
   "bad-key": NOT_PAIRED,
   taken: NOT_PAIRED,
   differs:
-    "You or the sender said that the safety numbers differ, so nothing was received. Someone may be in between. Ask the sender for a new link.",
+    "You or the sender said that the safety numbers differ, so nothing was received. Someone may be in between. To compare a new number, run fidant receive again with the same link, or ask the sender for a new one if it no longer works.",
   check:
     "The sender turned on a safety number, and this run has no terminal to confirm it on, so nothing was received. Run fidant receive in a terminal and paste the link at the prompt.",
   lost: "The connection to the sender was lost, so nothing was kept. To start over, run fidant receive again with the same link. If that doesn't help, ask the sender to go back to Fidant.",

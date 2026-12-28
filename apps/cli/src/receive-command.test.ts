@@ -445,7 +445,11 @@ test("each end has its own words and exit code, speaks of no request, and holds 
       /was lost, so nothing was kept.* go back to Fidant/,
     ],
     // Either side can have said it.
-    [{ type: "error", problem: "differs" }, EXIT.error, /^You or the sender said/],
+    [
+      { type: "error", problem: "differs" },
+      EXIT.error,
+      /^You or the sender said.* run fidant receive again with the same link/,
+    ],
     [
       { type: "error", problem: "check" },
       EXIT.error,

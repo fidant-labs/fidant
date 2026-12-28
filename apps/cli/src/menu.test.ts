@@ -563,7 +563,7 @@ test("with check, a new safety number rings once and shows on its row, and y or 
     fake.screen
       .at(-1)
       ?.includes(
-        "Erik's safety number is on their row. The numbers didn't match before, so check every digit.",
+        "Erik's safety number is on their row. The number was marked as different before. Someone may be in between, so check every digit.",
       ),
   );
 

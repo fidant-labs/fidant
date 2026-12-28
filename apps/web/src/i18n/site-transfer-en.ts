@@ -357,13 +357,13 @@ export const transfer = {
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
       differed:
-        "Nothing was sent, but the link still works. Ask them to press Try again, then compare the new number.",
+        "Nothing was sent, but the link still works. Ask them to press Try again or open the link again, then compare the new number.",
       /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
       mismatched:
         "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
       /** In the dialog, over a number to compare after that. */
       mismatchedBefore:
-        "The numbers didn't match before. Someone may be in between, so check every digit.",
+        "The number was marked as different before. Someone may be in between, so check every digit.",
       expired:
         "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
       /** `warned`: the card says already that someone may have been in between. */

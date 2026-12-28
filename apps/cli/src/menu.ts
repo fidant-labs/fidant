@@ -250,7 +250,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         numbers.set(linkId, { number, said: false, at: Date.now() });
         const recipient = senderState && findRecipient(senderState, linkId);
         const before = recipient?.mismatched
-          ? " The numbers didn't match before, so check every digit."
+          ? " The number was marked as different before. Someone may be in between, so check every digit."
           : "";
         menu = {
           ...menu,
