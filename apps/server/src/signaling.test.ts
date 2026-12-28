@@ -3801,6 +3801,67 @@ test("a fifth sender gets the first place that four senders let go without deliv
   await groupJoin(await wsClient(t, url), fifth, link, linkId());
 });
 
+test("a closed group link's join pairs with each sender until it has relayed to it once (0227)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  /** A closed link's join, waiting on the link, and the attempt it pairs under. */
+  const closedJoin = async () => {
+    const side = await wsClient(t, url);
+    const attempt = linkId();
+    side.send({ t: "join", link, attempt, wait: true, group: true, closed: true });
+    await silent(side);
+    return { side, attempt };
+  };
+  const tell = async (side: WsSide, host: WsSide) => {
+    side.send({ t: "relay", link, data: "sealed" });
+    assert.deepEqual(await host.next(), { t: "relay", link, data: "sealed" });
+  };
+  const leave = async (side: WsSide, host: WsSide) => {
+    side.close();
+    assert.deepEqual(await host.next(), { t: "left", link });
+  };
+  // What the open group's own join relayed counts for nothing.
+  const open = await wsClient(t, url);
+  const first = linkId();
+  await groupPark(open, link, first);
+  const old = await extraHost(t, url, open, link, first);
+  await tell(open, old);
+  await leave(open, old);
+  // A sender that nothing was relayed to is paired again.
+  const one = await wsClient(t, url);
+  const second = linkId();
+  one.send({ t: "join", link, attempt: second, wait: true, group: true, closed: true });
+  await heardJoined([one, old], link, second, false, false);
+  await leave(one, old);
+  const again = await wsClient(t, url);
+  const attempt = linkId();
+  again.send({ t: "join", link, attempt, wait: true, group: true, closed: true });
+  await heardJoined([again, old], link, attempt, false, false);
+  await tell(again, old);
+  await leave(again, old);
+
+  // Told, it stays on the link, as one from before the record does, and gets no other closed join.
+  const two = await closedJoin();
+  old.send({ t: "host", links: [link], turn: false });
+  await silent(two.side);
+  await silent(old);
+  const late = await extraHost(t, url, two.side, link, two.attempt);
+  await tell(two.side, late);
+  await leave(two.side, late);
+
+  // One that lets go and hosts again, as at Submit, is told again.
+  const three = await closedJoin();
+  old.send({ t: "host", links: [], turn: false });
+  old.send({ t: "host", links: [link], turn: false });
+  await heardJoined([three.side, old], link, three.attempt, false, false);
+  await tell(three.side, old);
+  await leave(three.side, old);
+
+  // An open group's join still takes the senders that were told.
+  await groupJoin(await wsClient(t, url), late, link, linkId());
+  prefixesOnly(lines);
+});
+
 test("a sender that refused with turn goes first in line for the new join, once per turn (0036, 0218)", async (t) => {
   const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();

@@ -161,6 +161,8 @@ type Peer = {
   waiting: string | undefined;
   /** Whether the socket's latest join said it is for a group link (decision 0118). */
   group: boolean;
+  /** Whether the socket's latest join came from a group link that takes no more (decision 0227). */
+  closed: boolean;
   alive: boolean;
   /** Messages received in the current heartbeat window. */
   messages: number;
@@ -481,6 +483,8 @@ export function attachSignaling(
    */
   const places = new Map<string, number>();
   let lastPlace = 0;
+  /** The hosted keys that a `closed` join has relayed to: none is paired with another one (decision 0227). */
+  const told = new Set<string>();
   /**
    * Armed attempts by link. While a side is held, `hosts` or `guests` still maps the link to its
    * closed socket, so the checks that guard a taken link keep answering as if it were open.
@@ -541,6 +545,7 @@ export function attachSignaling(
       attempt: undefined,
       waiting: undefined,
       group: false,
+      closed: false,
       alive: true,
       messages: 0,
       address,
@@ -745,10 +750,13 @@ export function attachSignaling(
     places.set(key, lastPlace);
   }
 
-  /** The key of the sender with no guest that is first in a link's line, if one has none. */
-  function nextInLine(link: string): string | undefined {
+  /**
+   * The key of the sender with no guest that is first in a link's line, if one has none. For a
+   * `closed` join it passes over the senders that one has relayed to (decision 0227).
+   */
+  function nextInLine(link: string, closed: boolean): string | undefined {
     return keysOf(link)
-      .filter((key) => !guests.has(key))
+      .filter((key) => !guests.has(key) && !(closed && told.has(key)))
       .sort((a, b) => (places.get(a) ?? 0) - (places.get(b) ?? 0))[0];
   }
 
@@ -799,6 +807,9 @@ export function attachSignaling(
     if (!guestPeer || attempt === undefined || (key !== link && !guestPeer.group)) {
       return;
     }
+    if (guestPeer.closed && told.has(key)) {
+      return;
+    }
     unpark(link, guestPeer);
     if ((pairings.get(key) ?? 0) >= limits.pairingsPerLink) {
       guestPeer.attempt = undefined;
@@ -842,6 +853,7 @@ export function attachSignaling(
     }
     hosts.delete(link);
     places.delete(link);
+    told.delete(link);
     clearTimeout(turnWaits.get(link));
     turnWaits.delete(link);
     const extra = extraKeys.get(linkOf(link));
@@ -867,7 +879,7 @@ export function attachSignaling(
   function join(
     socket: WebSocket,
     peer: Peer,
-    { link, attempt, token, wait, group }: JoinMessage,
+    { link, attempt, token, wait, group, closed }: JoinMessage,
   ): void {
     if (peer.role === "host") {
       error(socket, "wrong-role");
@@ -886,6 +898,7 @@ export function attachSignaling(
     peer.role = "guest";
     if (peer.joined === undefined) {
       peer.group = group === true;
+      peer.closed = closed === true;
     }
     // An email-bound link takes only a token its binding issued; any other link takes none.
     const state = emailed.get(link);
@@ -897,13 +910,14 @@ export function attachSignaling(
     // A group join takes the first in line of the link's senders that have no guest (0218), and
     // waits as if nobody hosted the link when each has one (0118). Any other join takes the link's
     // first sender.
-    const key = peer.joined ?? (group ? (nextInLine(link) ?? link) : link);
+    const free = group ? nextInLine(link, peer.closed) : undefined;
+    const key = peer.joined ?? free ?? link;
     const hostSocket = hosts.get(key);
     const bound = guests.get(key);
     // A join with `wait` (a request page's or `fidant request`'s, `fidant receive`'s on a send link
     // after its accept, or a send link's recipient's whose sender left, 0186) for a link nobody hosts waits for its sender, in the warm-up window
     // too, one per link and `parkedPerAddress` per address. It is told nothing (0074).
-    if (wait && (!hostSocket || (group && bound && bound !== socket))) {
+    if (wait && (!hostSocket || (group && peer.joined === undefined && !free))) {
       const parked = parkedByAddress.get(peer.address) ?? 0;
       if (waiting.has(link) || parked >= limits.parkedPerAddress) {
         log("refused", { link: short(link), reason: "busy" });
@@ -1108,6 +1122,9 @@ export function attachSignaling(
     }
     log("relay", { link: short(link), bytes: data.length });
     send(target, { t: "relay", link, data });
+    if (key === undefined && peer.closed && peer.joined !== undefined) {
+      told.add(peer.joined);
+    }
     // The sender answered the recipient's last repeated join, so a takeover has nothing to restart.
     const record = key === undefined ? undefined : armed.get(key);
     if (record) {
