@@ -2836,6 +2836,8 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
+  await expect(numberLine(page, 0)).toBeFocused();
+  await expect(numberLine(page, 0)).toHaveAccessibleDescription(MISMATCHED);
   const warning = page.getByText(MISMATCHED, { exact: true });
   await expect(warning).toBeVisible();
   await expect(receive).toBeDisabled();

@@ -254,7 +254,10 @@ test("a recipient back to waiting after an error says why, with or without a rel
 test("a row whose safety number differed says so under it, whatever it does next", async () => {
   const { CHECK_DIFFERS, CHECK_LIMIT } = await import("@fidant/transfer/sender-state");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
-  const said = "      A safety number on this link didn't match. Someone may have been in between.";
+  const said = [
+    "      The safety number was marked as different.",
+    "      A digit may have been misheard, or someone may have been in between.",
+  ];
   const states: Partial<Recipient>[] = [
     { status: "waiting", error: CHECK_DIFFERS },
     { status: "connecting" },
@@ -277,9 +280,13 @@ test("a row whose safety number differed says so under it, whatever it does next
   for (const fields of states) {
     const shown = lines({ ...fields, mismatched: true });
     const row = shown.findIndex((line) => line.startsWith("› Anna"));
-    assert.equal(shown[row + 1], said, fields.status);
-    assert.equal(shown.filter((line) => line === said).length, 1, "Erik's row has none");
-    assert.ok(!lines(fields).includes(said));
+    assert.deepEqual(shown.slice(row + 1, row + 3), said, fields.status);
+    assert.equal(shown.filter((line) => said.includes(line)).length, 2, "Erik's row has none");
+    assert.ok(!lines(fields).some((line) => said.includes(line)));
+    assert.ok(
+      said.every((line) => line.length <= 80),
+      "it fits in 80 columns",
+    );
   }
 });
 

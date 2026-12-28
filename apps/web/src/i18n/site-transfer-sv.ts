@@ -309,13 +309,15 @@ export const transfer: TransferText = {
       compare: "Jämför nummer",
       compareFor: (name: string) => `Jämför nummer för ${name}`,
       waiting: "Väntar på att de också bekräftar",
-      differed: "Inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
-      mismatched: "Ett kontrollnummer för den här länken stämde inte. Någon kan ha varit emellan.",
+      differed:
+        "Inget skickades, men länken fungerar fortfarande. Be dem trycka på Försök igen och jämför sedan det nya numret.",
+      mismatched:
+        "Svaret var att kontrollnumret skiljer sig. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
       mismatchedBefore: "Numren stämde inte förut. Någon kan vara emellan, så jämför varje siffra.",
       expired:
         "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
-      limit: (times: number, channel?: string) =>
-        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. ${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
+      limit: (times: number, channel: string | undefined, warned: boolean) =>
+        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. ${warned ? "" : "Någon kan försöka ta sig in mellan er. "}${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
     },
     fileFirst: "Lägg till en fil eller en hemlighet först.",
     full: (max: number) => `Du kan skicka till högst ${max} personer åt gången.`,

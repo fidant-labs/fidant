@@ -482,20 +482,10 @@ export function RequestLink({
             />
           ))}
         {check && (
-          // Always there, so a screen reader hears each answer, and focus has a place after one.
-          <p
-            data-status={checkId(linkKey)}
-            tabIndex={-1}
-            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said ? "text-success" : "text-muted-foreground"}`}
-            aria-live="polite"
-          >
-            {numberText}
-          </p>
-        )}
-        {check && (
           // As on the send page's card: apart from the answer, so a new sender doesn't take it away.
           <p
-            class="mt-1 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
+            id={`${id}-warning`}
+            class="mt-3 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
             role="status"
           >
             {numbers?.mismatched && (
@@ -504,6 +494,18 @@ export function RequestLink({
                 <span>{t.send.check.mismatched}</span>
               </>
             )}
+          </p>
+        )}
+        {check && (
+          // Always there, so a screen reader hears each answer, and focus has a place after one.
+          <p
+            data-status={checkId(linkKey)}
+            aria-describedby={numbers?.mismatched ? `${id}-warning` : undefined}
+            tabIndex={-1}
+            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said ? "text-success" : "text-muted-foreground"}`}
+            aria-live="polite"
+          >
+            {numberText}
           </p>
         )}
         {done && (

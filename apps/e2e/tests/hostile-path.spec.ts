@@ -304,7 +304,7 @@ test.describe("a hostile path", () => {
     expect(theirs, "the recipient's number").not.toBe(ours);
 
     await checkDialog(sender, name).getByRole("button", { name: "It differs" }).click();
-    await expect(card.getByText("Nothing was sent.")).toBeVisible();
+    await expect(card.getByText("Nothing was sent, but the link still works.")).toBeVisible();
     await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
     await expect(
       recipient.getByRole("heading", { name: "The numbers didn't match" }),

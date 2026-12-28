@@ -592,7 +592,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       // A summary that stays in the scrollback: names and outcomes, never links.
       for (const recipient of senderState?.recipients ?? []) {
         stdout.write(
-          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n${recipient.mismatched ? `  ${MISMATCHED}\n` : ""}`,
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n${recipient.mismatched ? MISMATCHED.map((line) => `  ${line}\n`).join("") : ""}`,
         );
       }
       await closing;

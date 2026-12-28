@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { fakes } from "@fidant/transfer/sender-fakes";
 import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
@@ -72,6 +72,14 @@ test("macOS uses pbcopy", async () => {
   assert.deepEqual(fake.runs, ["pbcopy"]);
 });
 
+const terminals: EventEmitter[] = [];
+// Ends a menu that a failed assertion left running: its timer would keep this file from ending.
+afterEach(() => {
+  for (const events of terminals.splice(0)) {
+    events.emit("SIGTERM", "SIGTERM");
+  }
+});
+
 /**
  * A terminal, a process and an exit for runMenu, recording what the menu did to them. No share
  * menu unless `extra` gives one, so no test opens the real one on macOS.
@@ -97,6 +105,7 @@ function fakeIo(createSender: MenuIo["createSender"], extra: Partial<MenuIo> = {
   const errors: string[] = [];
   const stderr = { write: (text: string) => errors.push(text) > 0 };
   const events = new EventEmitter();
+  terminals.push(events);
   const exits: number[] = [];
   const io = {
     stdin,
@@ -569,7 +578,7 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   assert.match(after, /Anna: waiting for them to open the link\nErik/);
   assert.match(
     after,
-    /Erik: waiting for them to open the link\n {2}A safety number on this link didn't match\. Someone may have been in between\.\n$/,
+    /Erik: waiting for them to open the link\n {2}The safety number was marked as different\.\n {2}A digit may have been misheard, or someone may have been in between\.\n$/,
   );
 });
 

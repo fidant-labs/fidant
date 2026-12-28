@@ -83,8 +83,10 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [FILE_LOST]: "a file can't be read any more, so this link no longer works",
 });
 /** Under a recipient whose safety number differed, until one matches (decision 0242). */
-export const MISMATCHED =
-  "A safety number on this link didn't match. Someone may have been in between.";
+export const MISMATCHED = [
+  "The safety number was marked as different.",
+  "A digit may have been misheard, or someone may have been in between.",
+];
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
  * to upgrade this CLI (install.ts's upgradeHow).
@@ -287,7 +289,7 @@ export function render(input: ViewInput): string[] {
         ),
       );
       if (recipient.mismatched) {
-        lines.push(`      ${style.red(MISMATCHED)}`);
+        lines.push(...MISMATCHED.map((line) => `      ${style.red(line)}`));
       }
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);

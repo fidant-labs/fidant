@@ -53,7 +53,7 @@ async function differ(sender: Page, name: string, recipient: Page): Promise<void
   await recipient.getByRole("button", { name: "They said it differs" }).click();
   await expect(recipient.getByRole("heading", { name: "The numbers didn't match" })).toBeVisible();
   const card = recipientRow(sender, name);
-  await expect(card.getByText("Nothing was sent.")).toBeVisible();
+  await expect(card.getByText("Nothing was sent, but the link still works.")).toBeVisible();
   await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
   await expect(takeButton(recipient)).toHaveCount(0);
 }
@@ -176,6 +176,10 @@ test.describe("safety number", () => {
     await differ(sender, name, recipient);
     const card = recipientRow(sender, name);
     const warning = card.getByText(MISMATCHED, { exact: true });
+    // The warning came while the dialog kept the card out of reach, so the line that takes focus says it too.
+    const status = card.locator("[data-status]");
+    await expect(status).toBeFocused();
+    await expect(status).toHaveAccessibleDescription(MISMATCHED);
 
     await recipient.getByRole("button", { name: "Try again" }).click();
     const second = await sameNumber(sender, name, recipient);
@@ -198,6 +202,7 @@ test.describe("safety number", () => {
     await dialog.getByRole("button", { name: `It matches for ${name}` }).click();
     await expect(takeButton(other)).toBeVisible();
     await expect(warning).toHaveCount(0);
+    await expect(status).toHaveAccessibleDescription("");
     expect(await sender.evaluate(() => (globalThis as { announced?: number }).announced)).toBe(1);
   });
 
@@ -265,7 +270,7 @@ test.describe("safety number", () => {
       recipient.getByRole("heading", { name: "The numbers didn't match" }),
     ).toBeVisible();
     const card = recipientRow(sender, name);
-    await expect(card.getByText("Nothing was sent.")).toBeVisible();
+    await expect(card.getByText("Nothing was sent, but the link still works.")).toBeVisible();
     await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
     await expect(takeButton(recipient)).toHaveCount(0);
   });
@@ -345,11 +350,13 @@ test.describe("safety number", () => {
       }
     }
     await recipient.getByRole("button", { name: "They said it differs" }).click();
+    const card = recipientRow(sender, name);
     await expect(
-      recipientRow(sender, name).getByText(
-        "The check failed 5 times, so this link no longer works.",
+      card.getByText(
+        "The check failed 5 times, so this link no longer works. Add the recipient again for a new link.",
       ),
     ).toBeVisible();
+    await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
     await expect(recipientRow(sender, name).getByRole("button", { name: /^Copy/ })).toHaveCount(0);
     await recipient.getByRole("button", { name: "Try again" }).click();
     await expect(recipient.getByRole("heading", { name: "This link isn't active" })).toBeVisible();

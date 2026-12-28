@@ -356,16 +356,19 @@ export const transfer = {
       compare: "Compare number",
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
-      differed: "Nothing was sent. The link still works if you want to try again.",
-      /** On the card from when a number differed until one matches (decision 0242). */
-      mismatched: "A safety number on this link didn't match. Someone may have been in between.",
+      differed:
+        "Nothing was sent, but the link still works. Ask them to press Try again, then compare the new number.",
+      /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
+      mismatched:
+        "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
       /** In the dialog, over a number to compare after that. */
       mismatchedBefore:
         "The numbers didn't match before. Someone may be in between, so check every digit.",
       expired:
         "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
-      limit: (times: number, channel?: string) =>
-        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. ${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
+      /** `warned`: the card says already that someone may have been in between. */
+      limit: (times: number, channel: string | undefined, warned: boolean) =>
+        `The check failed ${times} times, so this link no longer works. ${warned ? "" : "Someone may be trying to get between you. "}${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
     },
     fileFirst: "Add a file or a secret first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,

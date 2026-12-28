@@ -30,7 +30,7 @@ import {
   wentStraight,
 } from "@fidant/transfer/sender-state";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
 import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
@@ -237,6 +237,7 @@ function RecipientRow({
   // Bytes of the bundle the files go in, its header and any text included (0111): never shown past the files.
   const bytesSent = Math.min(recipient.bytesSent, fileSize);
   const { t, lang } = useI18n();
+  const warningId = useId();
   const { note, copy } = useCopyNote();
 
   const open = openLink(recipient);
@@ -401,9 +402,24 @@ function RecipientRow({
             ),
           }}
         />
+        {/* Always there, and apart from the status, so no join takes it away. */}
+        <p
+          id={warningId}
+          class="mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
+          role="status"
+        >
+          {recipient.mismatched && (
+            <>
+              <Icon name="alert" />
+              <span>{t.send.check.mismatched}</span>
+            </>
+          )}
+        </p>
         <p
           ref={statusRef}
           data-status={linkId}
+          // Set while the dialog keeps the card inert, the warning may go unheard: the line that takes focus says it too.
+          aria-describedby={recipient.mismatched ? warningId : undefined}
           tabIndex={-1}
           data-waiting={channel ? t.send.chat.waiting(channel) : t.send.status.waiting(name)}
           class={`mt-2 mb-0 text-[0.9rem] wrap-anywhere outline-none ${HOLDS_WAITING} ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
@@ -434,7 +450,11 @@ function RecipientRow({
                           : error === CHECK_EXPIRED
                             ? t.send.check.expired
                             : error === CHECK_LIMIT
-                              ? t.send.check.limit(CHECK_ATTEMPTS, channel)
+                              ? t.send.check.limit(
+                                  CHECK_ATTEMPTS,
+                                  channel,
+                                  recipient.mismatched === true,
+                                )
                               : error === SENDER_OUTDATED
                                 ? t.send.status.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED
@@ -444,18 +464,6 @@ function RecipientRow({
                                     : statusLine}
             </span>
           </span>
-        </p>
-        {/* Always there, and apart from the status, so it is announced once and no join takes it away. */}
-        <p
-          class="mt-1 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
-          role="status"
-        >
-          {recipient.mismatched && (
-            <>
-              <Icon name="alert" />
-              <span>{t.send.check.mismatched}</span>
-            </>
-          )}
         </p>
         {email && mail && (
           <p

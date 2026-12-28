@@ -403,7 +403,7 @@ test.describe("receiving with the CLI", () => {
       "You or the sender said that the safety numbers differ, so nothing was received.",
     );
     const row = recipientRow(sender, name);
-    await expect(row.getByText("Nothing was sent.")).toBeVisible();
+    await expect(row.getByText("Nothing was sent, but the link still works.")).toBeVisible();
     await expect(row.getByText(MISMATCHED, { exact: true })).toBeVisible();
     expect(await readdir(differs.folder), "nothing is saved").toEqual([]);
 

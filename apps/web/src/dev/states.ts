@@ -295,7 +295,7 @@ const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
 const ONE = {
   waiting: { view: WAITING },
   receiving: { view: { s: "receiving", offer: BUNDLE_OFFER, bytes: SIZE * 0.4, left: 12 } },
-  number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER },
+  number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER, sender: FINGERPRINT },
   unsaved: { view: arrivedFile() },
   done: { view: arrivedFile(true) },
   failed: { view: { s: "refused", problem: "senderLeft" } },
@@ -522,6 +522,9 @@ export const STATES: readonly DevState[] = [
       {},
       false,
     ),
+  ),
+  send(2, "Numbers differed five times", () =>
+    sending([{ name: "Anna", check: true, steps: ["1", "2", "3", "4", "5"].flatMap(differs) }]),
   ),
   send(2, "Every email status", () =>
     sending(
