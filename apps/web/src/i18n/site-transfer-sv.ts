@@ -662,7 +662,7 @@ export const transfer: TransferText = {
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
-        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om avsändaren är ett jobb som har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Det kan vara samma jobb som har körts igen. Tryck på Vänta på en ny avsändare om du vill släppa in någon annan. Eller ta bort länken och gör en ny.",
       },
       senderLeft: {
         title: senderGone,
@@ -701,7 +701,9 @@ export const transfer: TransferText = {
     keepOpen: `Håll fliken öppen tills det har kommit fram. ${requestEnds}`,
     fingerprint: {
       label: "Nyckelns fingeravtryck (valfritt)",
-      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den. Klistra in det innan avsändaren svarar: utan det tar sidan emot ett svar med upp till 32 MiB filer direkt.",
+      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
+      helpTake:
+        "Klistra in det innan avsändaren svarar: utan det tar sidan emot ett svar med upp till 32 MiB filer direkt.",
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
@@ -719,7 +721,7 @@ export const transfer: TransferText = {
       matched: "Du sa att kontrollnumret stämmer.",
       differed: "Det de skickar hålls kvar.",
       differedGone:
-        "Om den avsändaren kommer tillbaka hålls det de skickar kvar. Om någon annan ansluter väljer du här om de ska släppas in.",
+        "Om samma avsändare kommer tillbaka hålls svaret kvar. Om någon annan ansluter får du välja här om de ska släppas in.",
       differedMatch:
         "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig, så det här hålls kvar.",
       compareAgain: "Tryck på Jämför nummer för att jämföra igen.",
@@ -732,7 +734,7 @@ export const transfer: TransferText = {
       differedSaved: "Om du har sparat en fil från det, öppna den inte än.",
     },
     declinedBody:
-      "Länken väntar inte på någon nu. Om du väntar på en ny avsändare kan alla som har länken svara, även den du tackade nej till.",
+      "Länken väntar inte på någon nu. Tryck på Vänta på en ny avsändare för att låta någon svara. Alla som har länken kan göra det, även den du tackade nej till. Om samma person kommer tillbaka, ta bort länken och skicka en ny bara till rätt person.",
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",
     bar: {

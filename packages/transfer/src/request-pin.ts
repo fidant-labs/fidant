@@ -138,6 +138,11 @@ export function answerCheck(
   return { ...rest, said: same, later: false, ...(!same && { lastCheck: "differed" }) };
 }
 
+/** The check once "Wait for a new sender" cleared the pin: a sender that differed is asked about again if it comes back, held until a number matches (decision 0247). */
+export function askAnew(check: NumberCheck | undefined): NumberCheck | undefined {
+  return check?.said === false ? { ...check, said: undefined, later: false } : check;
+}
+
 /** Whether the requester said "It matches" for the sender key `key`. */
 export function numberMatched(check: NumberCheck | undefined, key: string | undefined): boolean {
   return check !== undefined && check.key === key && check.said === true;

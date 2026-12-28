@@ -779,11 +779,16 @@ export function ReceivePage({
 
   // Each step replaces the button that had focus, so focus moves to the new step's heading.
   const firstView = useRef(true);
+  // Set by Wait for a new sender until a reply comes or the wait ends: the heading that takes focus may already say Connecting.
+  const [waitsAgain, setWaitsAgain] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   // The next view comes from a button the user pressed here, so it takes focus wherever focus is,
   // such as the request card's fingerprint field outside `root`.
   const userStep = useRef(false);
   useEffect(() => {
+    if (view.s !== "connecting") {
+      setWaitsAgain(false);
+    }
     // A group's views change by themselves, so focus stays where its user left it.
     if (firstView.current || group) {
       firstView.current = false;
@@ -942,6 +947,7 @@ export function ReceivePage({
   const emailed = link?.mark !== undefined;
 
   const onWaitAgain = () => {
+    setWaitsAgain(true);
     // A new sender never continues another sender's file.
     controllerRef.current?.unpin();
     startAgain();
@@ -1033,6 +1039,7 @@ export function ReceivePage({
           elsewhere on the page. A group card's count line says it there. */}
       {oneToOne && (
         <p class="sr-only" role="status">
+          {waitsAgain && view.s === "connecting" && t.receive.waiting.title}
           {"offer" in view &&
             t.request.reply[view.s === "save" ? "offer" : view.s](
               view.offer.from || t.common.sender,

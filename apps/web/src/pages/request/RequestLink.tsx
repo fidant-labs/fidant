@@ -70,6 +70,7 @@ export function RequestLink({
   onTab,
   server,
   onNumber,
+  onUnpinned,
   onCompare,
   onStatus,
   onBar,
@@ -108,6 +109,8 @@ export function RequestLink({
   server: ServerWatch;
   /** A Safety-number link's connection reports its number, or undefined once it ended. */
   onNumber(link: number, key: string, number: string | undefined): void;
+  /** A one-person link's pin was cleared, so any sender may come next. */
+  onUnpinned(link: number): void;
   /** Compare number: asks again in the page's dialog. */
   onCompare(link: number): void;
   /**
@@ -224,9 +227,14 @@ export function RequestLink({
       from,
       number: check,
       onNumber: (key, number) => onNumber(linkKey, key, number),
-      onSenderKey: setSenderKey,
+      onSenderKey(key) {
+        setSenderKey(key);
+        if (key === undefined) {
+          onUnpinned(linkKey);
+        }
+      },
     };
-  }, [made, group, check, fields, from, onNumber, linkKey]);
+  }, [made, group, check, fields, from, onNumber, onUnpinned, linkKey]);
   const groupRequest = (key: number) => {
     if (!made) {
       return undefined;
@@ -314,13 +322,6 @@ export function RequestLink({
       ? a.number.matched
       : (late ??
         (mine?.said === false ? differed : mine?.number !== undefined ? a.number.unanswered : ""));
-
-  // "Wait for a new sender" clears the pin: a sender that differed and comes back is asked about anew.
-  useEffect(() => {
-    if (!preview && senderKey === undefined && numbers?.said === false) {
-      onCompare(linkKey);
-    }
-  }, [senderKey]);
 
   // Before the receive page's own effects, in which it takes what the answer lets through.
   useLayoutEffect(() => {
@@ -620,6 +621,7 @@ export function RequestLink({
             />
             <Hint id={`${id}-help`} class="m-0">
               {a.fingerprint.help}
+              {!check && ` ${a.fingerprint.helpTake}`}
             </Hint>
             {/* Always there, so a screen reader announces each result as it changes. */}
             <p

@@ -8,6 +8,7 @@ import {
 } from "./request.ts";
 import {
   answerCheck,
+  askAnew,
   fingerprintResult,
   holdsFile,
   type NumberCheck,
@@ -104,6 +105,19 @@ test("a number that differed holds the file with a matching fingerprint too, unt
   assert.equal(holds(numberCheck(differed, "B", "654 321")), true, "another sender connected");
   assert.equal(holds(answerCheck(again, "123 456", false)), true, "about a replaced number");
   assert.equal(holds(answerCheck(again, "222 333", true)), false);
+});
+
+test("askAnew drops a differs once the pin is cleared, but not the hold, and keeps a match", () => {
+  const asked = numberCheck(undefined, "A", "123 456");
+  const differed = numberCheck(answerCheck(asked, "123 456", false), "A", undefined);
+  const again = numberCheck(askAnew(differed), "A", "222 333");
+  assert.equal(again?.said, undefined, "the same sender is asked about again");
+  assert.equal(again?.later, false);
+  assert.equal(holdsFile("match", { check: again, key: "A" }), true, "and held until one matches");
+  const matched = answerCheck(asked, "123 456", true);
+  assert.equal(askAnew(matched), matched);
+  assert.equal(askAnew(asked), asked);
+  assert.equal(askAnew(undefined), undefined);
 });
 
 test("numberCheck keeps a verdict for its sender key and asks again for another", () => {

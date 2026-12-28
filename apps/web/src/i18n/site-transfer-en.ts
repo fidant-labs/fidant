@@ -745,7 +745,7 @@ export const transfer = {
       },
       taken: {
         title: "Another sender connected to this request",
-        body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. If the sender is a job that ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
+        body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. It may be the same job, run again. To let someone else in, press Wait for a new sender. Or remove this link and make a new one.",
       },
       /** On a one-person request, whose own page made the link, in place of offlineReceiving; before the file arrives the page waits again by itself. */
       senderLeft: {
@@ -788,7 +788,10 @@ export const transfer = {
     keepOpen: `Keep this tab open until it has arrived. ${requestEnds}`,
     fingerprint: {
       label: "Key fingerprint (optional)",
-      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one. Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
+      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one.",
+      /** Not on a Safety-number link, where the number holds the reply too. */
+      helpTake:
+        "Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:
@@ -823,7 +826,7 @@ export const transfer = {
       differedSaved: "If you saved a file from it, don't open it yet.",
     },
     declinedBody:
-      "This link isn't waiting for anyone now. If you wait for a new sender, anyone who has the link can answer, the person you declined too.",
+      "This link isn't waiting for anyone now. Press Wait for a new sender to let someone answer. Anyone who has the link can, the person you declined too. If the same person comes back, remove this link and send a new one only to the right person.",
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
     /** The bottom bar with two or more links. No-break spaces keep the two numbers on one line. */

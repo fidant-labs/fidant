@@ -14,7 +14,7 @@ import {
   MAX_SUBMISSIONS,
 } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
-import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
+import { answerCheck, askAnew, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import type { LastCheck } from "@fidant/transfer/sender-state";
 import { serverWatch } from "@fidant/transfer/server-watch";
 import {
@@ -168,6 +168,14 @@ export function RequestPage({
     (link: number, key: string, number: string | undefined) =>
       setChecks((all) => {
         const next = numberCheck(all[link], key, number);
+        return next === all[link] ? all : { ...all, [link]: next };
+      }),
+    [],
+  );
+  const onUnpinned = useCallback(
+    (link: number) =>
+      setChecks((all) => {
+        const next = askAnew(all[link]);
         return next === all[link] ? all : { ...all, [link]: next };
       }),
     [],
@@ -633,6 +641,7 @@ export function RequestPage({
                 onTab={onTab}
                 server={server}
                 onNumber={onNumber}
+                onUnpinned={onUnpinned}
                 onCompare={(key) => changeCheck(key, { said: undefined, later: false })}
                 onStatus={report}
                 onBar={onBar}
