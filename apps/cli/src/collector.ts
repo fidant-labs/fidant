@@ -54,7 +54,7 @@ export type Collector = {
 };
 
 export function collectRequest(
-  options: Omit<ReceiverOptions, "onEvent" | "group" | "listed"> & {
+  options: Omit<ReceiverOptions, "onEvent" | "group" | "listed" | "parked"> & {
     /** The most submissions the link takes (0222); MAX_SUBMISSIONS when left out. */
     max?: number;
     /** Called for each receiver as it parks. */
@@ -68,6 +68,7 @@ export function collectRequest(
   const reserved = options.maxSize ?? MAX_GROUP_FILES_BYTES;
   /** Each sender key's latest saved answer, in memory until the run ends (0235). */
   const listed = new Map<string, string>();
+  const parked = {};
   /** The receivers that haven't saved their files or ended, at most one of them not paired. */
   const runs = new Map<Receiver, { paired: boolean; accepted: boolean }>();
   /** How many receivers aren't done: `runs`, and those that delivered and hold their socket. */
@@ -100,6 +101,7 @@ export function collectRequest(
       ...receiverOptions,
       group: true,
       listed,
+      parked,
       onEvent: (event) => {
         if (event.type === "saved" || event.type === "repeated") {
           ended(event);

@@ -216,7 +216,7 @@ test("a failed recipient reads in the CLI's words, not the page's", async () => 
   };
   assert.match(
     render({ menu, file, sender: outdated, style: plain, upgrade }).join("\n"),
-    /this CLI is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
+    /this CLI is older than the recipient's page; upgrade it with brew upgrade fidant-labs\/tap\/fidant$/m,
   );
   const lost = { recipients: [recipient("Anna", { status: "failed", error: sst.FILE_LOST })] };
   assert.match(

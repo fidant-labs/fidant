@@ -4264,6 +4264,92 @@ test("leaves a sender whose guest was refused with turn for that guest's new joi
   }
 });
 
+/** Parks a closed group link's join on a link whose every sender has a guest. */
+async function closedPark(side: WsSide, link: string, attempt: string): Promise<void> {
+  side.send({ t: "join", link, attempt, wait: true, group: true, closed: true });
+  await silent(side);
+}
+
+test("pairs a closed group link's join with its sender when it came just before the sender's refusal with turn (0227, 0254)", async (t) => {
+  const { url, lines } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  for (const held of [false, true]) {
+    const link = linkId();
+    const host = await wsClient(t, url);
+    host.send({ t: "host", links: [link], turn: false });
+    const guest = await wsClient(t, url);
+    const attempt = linkId();
+    await groupJoin(guest, host, link, attempt);
+    if (held) {
+      host.send({ t: "path", link, path: "direct" });
+      const [toHost, toGuest] = [await host.next(), await guest.next()];
+      assert.ok(toHost.t === "resume" && toGuest.t === "resume");
+      const [hostToken, guestToken] = [toHost.token, toGuest.token];
+      await holdSide({ link, attempt, host, guest, hostToken, guestToken }, "guest", lines);
+    }
+
+    // The card took the last submission, its receipt was lost, and the card keeps its socket (0124).
+    const closed = await wsClient(t, url);
+    const answers = linkId();
+    await closedPark(closed, link, answers);
+    host.send({ t: "refuse", link, attempt, reason: "turn" });
+    if (held) {
+      assert.deepEqual(await host.next(), { t: "left", link });
+    } else {
+      assert.deepEqual(await guest.next(), { t: "refused", reason: "turn" });
+    }
+    await heardJoined([closed, host], link, answers, false, false);
+  }
+});
+
+test("a parked join with closed doesn't take a sender from the recipient of a link for one person (0118, 0254)", async (t) => {
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  const link = linkId();
+  const sender = await wsClient(t, url);
+  sender.send({ t: "host", links: [link], turn: false });
+  const recipient = await wsClient(t, url);
+  const attempt = linkId();
+  recipient.send({ t: "join", link, attempt });
+  await heardJoined([recipient, sender], link, attempt, false, false);
+  const stranger = await wsClient(t, url);
+  await closedPark(stranger, link, linkId());
+
+  sender.send({ t: "refuse", link, attempt, reason: "turn" });
+  assert.deepEqual(await recipient.next(), { t: "refused", reason: "turn" });
+  await silent(stranger);
+  const again = linkId();
+  recipient.send({ t: "join", link, attempt: again });
+  await heardJoined([recipient, sender], link, again, false, false);
+  await silent(stranger);
+});
+
+test("a closed group link's join leaves alone a sender whose wait after turn still runs (0118, 0254)", async (t) => {
+  const waits = holdTimers(t);
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  const link = linkId();
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupPark(one, link, oneAttempt);
+  const first = await extraHost(t, url, one, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  const second = await extraHost(t, url, two, link, twoAttempt);
+  first.send({ t: "refuse", link, attempt: oneAttempt, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await groupJoin(one, first, link, linkId());
+
+  const closed = await wsClient(t, url);
+  const answers = linkId();
+  await closedPark(closed, link, answers);
+  second.send({ t: "refuse", link, attempt: twoAttempt, reason: "turn" });
+  assert.deepEqual(await two.next(), { t: "refused", reason: "turn" });
+  await heardJoined([closed, second], link, answers, false, false);
+  waits.end();
+  for (const side of [one, first, closed, second]) {
+    await silent(side);
+  }
+});
+
 test("a new sender pairs with the parked join at once when the one that refused with turn is gone (0118)", async (t) => {
   const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();

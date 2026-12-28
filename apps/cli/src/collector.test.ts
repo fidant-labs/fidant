@@ -509,7 +509,7 @@ async function real(
       return socket.f.seams.createPeer(options);
     },
     rtc: fakes().seams.rtc,
-    delays: { linger, closeWait: 1 },
+    delays: { linger, closeWait: 1, stillParked: 50 },
     report: () => ({ onEvent: () => {}, onEnd: (end) => ends.push(end) }),
   });
   t.after(() => collector.stop());
@@ -612,6 +612,34 @@ test("a repeat's copy is gone and its end is told while its socket is still held
   for (const { f } of sockets.slice(0, 2)) {
     f.receive({ t: "host-gone" });
   }
+});
+
+test("a sender whose receipt was lost gets a new join, unless the parked one is being paired", async (t) => {
+  const { folder, collector, sockets, ends, newKey, pair } = await real(t, { linger: 5000 });
+  const anna = await newKey();
+  await (await pair(anna))("same");
+  await until(() => ends.length === 1, "the first end");
+  sockets[1]?.f.open();
+  sockets[0]?.f.receive({ t: "refused", reason: "turn" });
+  await until(() => sockets.length === 3, "the new join");
+  assert.equal(sockets[1]?.f.closes(), 1, "one join waits at a time");
+
+  await (await pair(anna))("same");
+  await until(() => ends.length === 2, "the repeat's end");
+  assert.equal(ends[1]?.type, "repeated");
+  assert.deepEqual(await readdir(folder), ["cv.txt"]);
+
+  assert.equal(sockets.length, 4);
+  const next = sockets[3]?.f;
+  next?.open();
+  const parked = next?.sent.find((message) => message.t === "join");
+  assert.ok(parked);
+  const { link, attempt } = parked;
+  next?.receive({ t: "joined", link, attempt, iceServers: [], turn: false });
+  sockets[2]?.f.receive({ t: "refused", reason: "turn" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual([sockets.length, next?.closes()], [4, 0], "its sender keeps its place");
+  assert.deepEqual(await collector.stop(), { saved: 1 });
 });
 
 test("the same file with a checksum that doesn't match it is no repeat", async (t) => {

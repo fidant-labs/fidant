@@ -302,7 +302,7 @@ import {
   turnRefused,
   waitsForRelay,
 } from "./receive-guards.ts";
-import { deriveRequestSecret, parseJobKey } from "./request.ts";
+import { answerOf, deriveRequestSecret, parseJobKey } from "./request.ts";
 import { takesSender } from "./request-pin.ts";
 import {
   connectSignaling,
@@ -330,6 +330,8 @@ const DELAYS = {
   steady: 10_000,
   /** After DECLINE or RECEIPT, for the sender to close the channel, and a group's hold (decisions 0124 and 0125). */
   linger: 5000,
+  /** After a group's delivered sender asked for a new join, for the parked one to be paired first (decision 0255). */
+  stillParked: 1000,
   /** Before parking again after the socket dropped, by how often it did in a row. */
   repark: retryDelay,
   /** From a drop after the accept until new bytes of the file (decision 0133 point 3). */
@@ -549,6 +551,8 @@ export type ReceiverRequest = {
          * the link's pairings: at most MAX_SUBMISSIONS of them (decision 0235).
          */
         listed: Map<string, string>;
+        /** For all the link's pairings: joins anew in place of the attempt that waits parked (decision 0255). */
+        parked: { again?: () => void };
         /** Once the sender's key holds. */
         onPaired(): void;
         /** When the paired page's pairing ended, and how. */
@@ -863,6 +867,15 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           signaling.subscribe((message) => {
             if (message.t === "host-gone") {
               go();
+            } else if (
+              message.t === "refused" &&
+              message.reason === "turn" &&
+              attempt.ending?.type === "received"
+            ) {
+              // RECEIPT was lost, and nothing here joins again for its sender, which the server
+              // keeps from a join that is parked already (0118).
+              go();
+              group?.parked.again?.();
             }
           });
           // A socket that drops ends the hold: no reconnect.
@@ -1307,6 +1320,16 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const join = (token: string | undefined) => {
       joinSent = true;
       joinToken = token;
+      if (group && !paired) {
+        // A join that is still parked after the wait isn't being paired: `joined` clears `parked`.
+        group.parked.again = () => {
+          if (current() && attempt.parked) {
+            attempt.timers.push(
+              setTimeout(() => current() && attempt.parked && again("park"), delays.stillParked),
+            );
+          }
+        };
+      }
       if (!attempt.parked && !carries) {
         armConnectTimeout();
       }
@@ -1595,7 +1618,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
-            const answer = `${encodeBase64url(result.sha256)} ${name}`;
+            const answer = answerOf(result.sha256, name);
             if (group && senderKey !== undefined && group.listed.get(senderKey) === answer) {
               hooks.repeated?.();
             } else {
