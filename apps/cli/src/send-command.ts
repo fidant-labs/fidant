@@ -59,6 +59,10 @@ const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} 
 const TOO_SLOW =
   "The requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.";
 
+/** The end line when the request's page proved that its link has closed (0227). */
+const CLOSED =
+  "This request link has closed: the person who asked takes no more submissions on it. Yours wasn't confirmed as received. Ask them for a new link if you still need to submit.";
+
 /**
  * What the CLI prints when the server still holds the request it submits to for another
  * connection: most likely another sender, since a refusal just after the CLI lost its own
@@ -456,6 +460,8 @@ export function messageFor(
       return USED_UP;
     case "too-slow":
       return TOO_SLOW;
+    case "closed":
+      return CLOSED;
     case "outdated":
       return sentence(senderOutdatedWords(upgrade));
     case "peer-outdated":
@@ -495,6 +501,8 @@ export function namedMessageFor(
       return USED_UP;
     case "too-slow":
       return TOO_SLOW;
+    case "closed":
+      return CLOSED;
     case "outdated":
       return `${senderOutdatedWords(upgrade)}.`;
     case "peer-outdated":
@@ -510,6 +518,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "delivered":
       return EXIT.delivered;
     case "declined":
+    case "closed":
       return EXIT.declined;
     case "mismatch":
     case "unsendable":

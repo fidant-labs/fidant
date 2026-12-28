@@ -803,6 +803,9 @@ export const transfer = {
       /** The tab's group links hold as much as they may in this tab's memory, this much (decision 0122). */
       fullTab: (size: string) =>
         `The group links on this page hold as many files as fit in the ${size} they share in this tab's memory, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
+      /** After one of the three above, while the card answers late senders (decision 0227). */
+      tells:
+        "Until then, this page also tells late senders that the link has closed, when it can reach them.",
       /** Nothing parked: the tab's group links have no room for another sender yet (decision 0122 point 4). */
       noRoom:
         "The group links on this page have no room in this tab's memory for another sender right now. This link takes the next one by itself once room frees: when a submission in progress ends, a link stops or you remove a link.",
@@ -924,6 +927,9 @@ export const transfer = {
     statusLede: "It goes as soon as their page is connected.",
     locked: "Remove it below to change what you submit.",
     remove: "Remove submission",
+    /** Under the waiting line: this page can't know why nobody answers (decision 0227). */
+    waitingHint:
+      "Their page has to be open. This page can't tell if it is closed, busy or gone for good. Keep this page open, or ask the person who sent the link.",
     lostServer:
       "Lost the connection to the server. Trying to reconnect… A submission already on its way can finish. Keep this page open.",
     fingerprint: "Your key fingerprint:",
@@ -950,6 +956,12 @@ export const transfer = {
       /** The requester's page stopped the submission after accepting it (decision 0125). */
       tooSlow:
         "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered.",
+      /** The requester's page proved that its group link takes no more (decision 0227). */
+      closed: "This link has closed. The person who asked takes no more submissions on it.",
+      /** After `closed`, once something was submitted. */
+      closedUnconfirmed: "Yours wasn't confirmed as received.",
+      /** Last, after either. */
+      closedNext: "Ask them for a new link if you still need to submit.",
       /** What happens after one of those four ends, unless the link is used up. */
       next: {
         declined: "If they wait for a submission on this link again, it is offered again.",

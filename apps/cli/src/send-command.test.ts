@@ -251,6 +251,7 @@ test("each ending without the menu has its own exit code (0057)", () => {
     outdated: 21,
     "peer-outdated": 21,
     "too-slow": 21,
+    closed: 20,
     "used-up": 21,
     failed: 21,
     timeout: 124,
