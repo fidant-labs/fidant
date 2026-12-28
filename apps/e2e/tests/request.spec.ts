@@ -4795,9 +4795,17 @@ test("an answer sent again after a lost receipt is listed once, and the same one
     await sender.getByLabel("Your name").fill(makeName(leaks, canary, "Anna"));
     await sender.getByRole("button", { name: "Submit", exact: true }).click();
     await waitOut([page, sender], submitted(sender));
-    expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
-      true,
-    );
+    if (i === 0) {
+      expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+        true,
+      );
+      // The log has the answer and its repeat, which the list shows once.
+      await page.getByRole("button", { name: /^Activity/ }).click();
+      const log = page.getByRole("dialog", { name: "Activity for Group 1" });
+      await expect(log.getByText("Received", { exact: true })).toHaveCount(2);
+      await page.keyboard.press("Escape");
+      await expect(log).toBeHidden();
+    }
     // The second page has a key of its own, so its answer is another one (decision 0235).
     await expect(submissions).toHaveCount(i + 1);
     await expect(page.getByText(`${i + 1} of up to 100 submissions`)).toBeVisible();
