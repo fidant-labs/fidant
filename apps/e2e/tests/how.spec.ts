@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { allowClipboard, expect, started, tabKey, tabTo, test } from "../src/fixtures.ts";
 
 // The drawings animate, which the config's reduced motion would turn off.
@@ -414,31 +414,33 @@ test("printing shows every drawing at its final frame", async ({ page }) => {
   await expectFinalFrames(page);
 });
 
+const playStates = (drawing: Locator) =>
+  drawing.evaluate((svg) => svg.getAnimations({ subtree: true }).map((a) => a.playState));
+
+async function expectPlaysOnceSeen(drawing: Locator) {
+  await drawing.scrollIntoViewIfNeeded();
+  await expect(drawing).toHaveAttribute("data-seen", "");
+  await expect
+    .poll(async () => {
+      const states = await playStates(drawing);
+      return states.length > 0 && states.every((s) => s === "running" || s === "finished");
+    })
+    .toBe(true);
+}
+
 test("a drawing below the fold waits, and each one plays once scrolled into view", async ({
   page,
 }) => {
   await page.goto("/how/overview");
-  const states = (id: string) =>
-    page
-      .locator(`#${id} > svg`)
-      .evaluate((svg) => svg.getAnimations({ subtree: true }).map((a) => a.playState));
   const never = page.locator("#never > svg");
   await expect(never).toBeAttached();
   await expect(never).not.toHaveAttribute("data-seen");
-  const before = await states("never");
+  const before = await playStates(never);
   expect(before.length).toBeGreaterThan(0);
   expect(before.every((state) => state === "paused")).toBe(true);
 
   for (const id of SECTIONS) {
-    const drawing = page.locator(`#${id} > svg`);
-    await drawing.scrollIntoViewIfNeeded();
-    await expect(drawing).toHaveAttribute("data-seen", "");
-    await expect
-      .poll(async () => {
-        const after = await states(id);
-        return after.length > 0 && after.every((s) => s === "running" || s === "finished");
-      })
-      .toBe(true);
+    await expectPlaysOnceSeen(page.locator(`#${id} > svg`));
   }
 });
 
@@ -452,8 +454,7 @@ test("every drawing on the Get started pages plays once scrolled into view", asy
     const drawings = page.locator("main section > svg");
     await expect(drawings).toHaveCount(count);
     for (const drawing of await drawings.all()) {
-      await drawing.scrollIntoViewIfNeeded();
-      await expect(drawing).toHaveAttribute("data-seen", "");
+      await expectPlaysOnceSeen(drawing);
     }
   }
 });
