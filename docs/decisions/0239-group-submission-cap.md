@@ -85,7 +85,7 @@ Option A, proposed. The cap stays at 32 MiB of files per submission, and nothing
 1. **Why.** Memory is not what speaks against more: a full tab costs the same at every cap. A higher cap costs places, also for groups whose files are small, and lets fewer senders fill the tab. That is a price for every group link, for a need that nobody has reported.
 2. **What would change this.** One requester who needs larger files from a group, and for whom links for one person don't do.
 3. **What to build then.** B with D's key, in one pull request, but not a choice of cap in step 2:
-   - 64 MiB, not 128 MiB, so that one link's 4 senders never take the whole tab.
+   - 64 MiB, not 128 MiB, so that one link's 4 senders reserve at most half of the tab.
    - The cap as a key beside `fields` in FORM. A sender uses it, and 32 MiB when it is missing. `MINIMUM_CLI` and `FRAME_VERSION` then stay, because neither side meets a number it doesn't expect.
    - A constant of its own for what a link for one person takes without a click, which stays at 32 MiB.
    - The 512 MiB for the tab stay.
