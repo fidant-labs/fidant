@@ -12,6 +12,9 @@ import type { TraceLog } from "../../lib/trace-log.ts";
 /** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
 export type ProblemKey = keyof Messages["receive"]["problems"];
 
+/** Problems of the link itself: whoever received what was sent sees them too, on opening it again. */
+const LINK_PROBLEMS: ReadonlySet<ProblemKey> = new Set(["unknown", "unbound", "used", "busy"]);
+
 /** `bundle`: a file or a secret sent as a bundle, offered before its list of items arrives (decision 0111). */
 export type Offer = FileOffer & { text: boolean; bundle?: true };
 
@@ -43,7 +46,8 @@ export type View =
       untold?: true;
     }
   | { s: "declined" }
-  | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
+  /** `offline`: the recipient's own device was offline when the attempt ended. */
+  | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true; offline?: true };
 
 /**
  * A received bundle's item; a sent bundle's file saved by the browser has no blob. `saved`: its
@@ -128,7 +132,7 @@ export function barOf(t: TransferText, view: View, held = false) {
         return [t.receive.sent.declinedTitle, undefined];
       case "refused":
       case "failed":
-        return [bar.stopped, undefined];
+        return [LINK_PROBLEMS.has(view.problem) ? bar.link : bar.stopped, undefined];
     }
   })();
   const progress =

@@ -425,7 +425,7 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     [
       { type: "error", problem: "unknown" },
       EXIT.error,
-      /isn't active.* go back to Fidant, then run fidant receive again/,
+      /isn't active: it has ended, or .*Ask the sender to check that the link is still there .*then run fidant receive again\. .*ask for a new one\.$/,
     ],
     [{ type: "error", problem: "used" }, EXIT.error, /already been used/],
     [{ type: "error", problem: "busy" }, EXIT.error, /is busy/],
@@ -437,12 +437,12 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     [
       { type: "error", problem: "left" },
       EXIT.error,
-      /no longer connected.* go back to Fidant, then run fidant receive again/,
+      /no longer connected\. Ask the sender to check that the link is still there .*then run fidant receive again\. .*ask for a new one\.$/,
     ],
     [
       { type: "error", problem: "lost" },
       EXIT.error,
-      /was lost, so nothing was kept.* go back to Fidant/,
+      /was lost, so nothing was kept\. Ask the sender to check that the link is still there .*then run fidant receive again\. .*ask for a new one\.$/,
     ],
     [
       { type: "error", problem: "unconfirmed" },

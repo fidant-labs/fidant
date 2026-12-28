@@ -203,7 +203,10 @@ const traces: TraceTexts = {
 
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
-  "Ask the sender to go back to Fidant, then try again. A phone can pause it while they use another app. If that doesn't help, ask for a new link.";
+  "Ask the sender to check that the link is still there and keep Fidant open on the screen, then try again. If the link is gone, ask for a new one.";
+/** When the recipient's own device was offline. */
+const connectFirst = "Connect to the internet, then try again.";
+const continues = "If the link still works, the download can continue where it stopped.";
 /** The same after a connection that failed or was lost, which the network can cause too. */
 const goBackFirst =
   "If the sender is on a phone, ask them to go back to Fidant before you try again.";
@@ -482,6 +485,13 @@ export const transfer = {
   },
   receive: {
     connecting: "Connecting to the sender…",
+    /** While the browser says that the recipient's own device is offline. */
+    ownNetwork: {
+      title: "You're not connected to the internet",
+      connecting: "You're not connected to the internet. Connect to go on.",
+      /** In their place once the device is online again. */
+      back: { title: "You're online again", body: "Press Try again to go on." },
+    },
     askingRelay:
       "Couldn't connect directly. Waiting for the sender to allow our relay. They must have Fidant open and answer there.",
     /** After a minute of `askingRelay`. */
@@ -566,6 +576,7 @@ export const transfer = {
         lost: {
           title: senderLost,
           body: `Nothing was received. ${goBackFirst}`,
+          offline: `Nothing was received. ${connectFirst}`,
         },
         invalid: {
           title: "Something went wrong with the transfer",
@@ -625,6 +636,8 @@ export const transfer = {
       unsaved: (files: number): string =>
         files > 1 ? "Press Download for each file" : "Press Download to save the file",
       stopped: "Not received",
+      /** For a link that is used, busy or not active: whoever received what was sent can read it too. */
+      link: "The link can't be used",
     },
     // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
     notify: {
@@ -642,7 +655,6 @@ export const transfer = {
           : secrets === 1
             ? "Open the tab to see it."
             : "We checked it: this is exactly what was sent.",
-      stoppedTitle: "Not received",
       stoppedBody: "Open the tab to see why.",
     },
     whatHappened: "What happened",
@@ -650,6 +662,14 @@ export const transfer = {
     encryption: "AES-256-GCM, end to end. The key is in your link and never leaves this browser.",
     encryptionEmailed: "AES-256-GCM. Fidant emailed this link, so our server had its key once.",
     sha256Checked: "SHA-256, checked",
+    /** In place of the same `problems` on a request, whose link is this page's own. */
+    requestProblems: {
+      lostReceiving: {
+        title: senderLost,
+        body: `Try again. The download can continue where it stopped. ${goBackFirst}`,
+        offline: `${connectFirst} The download can continue where it stopped.`,
+      },
+    },
     // Keyed by what went wrong; the page stores the key, so a language switch re-renders it.
     problems: {
       badLink: {
@@ -658,7 +678,7 @@ export const transfer = {
       },
       unknown: {
         title: "This link isn't active",
-        body: goBack,
+        body: `Either it has ended, or the sender isn't connected right now. ${goBack}`,
       },
       unbound: {
         title: "This link no longer works",
@@ -675,14 +695,17 @@ export const transfer = {
       offline: {
         title: senderGone,
         body: goBack,
+        offline: connectFirst,
       },
       offlineReceiving: {
         title: senderGone,
-        body: `The download may be incomplete, and continues where it stopped if it can. ${goBack}`,
+        body: `The download may be incomplete. ${goBack}`,
+        offline: `${connectFirst} ${continues}`,
       },
       lost: {
         title: senderLost,
         body: `Nothing was saved. ${goBackFirst}`,
+        offline: `Nothing was saved. ${connectFirst}`,
       },
       differed: {
         title: "The numbers didn't match",
@@ -697,7 +720,8 @@ export const transfer = {
       },
       lostReceiving: {
         title: senderLost,
-        body: `Try again. The download continues where it stopped if it can. ${goBackFirst}`,
+        body: `Try again. ${continues} ${goBackFirst}`,
+        offline: `${connectFirst} ${continues}`,
       },
       senderBusy: {
         title: "This link is busy",
@@ -724,6 +748,7 @@ export const transfer = {
       connect: {
         title: "Couldn't connect to the sender's device",
         body: `Your two devices couldn't reach each other. ${goBackFirst}`,
+        offline: connectFirst,
       },
       browser: {
         title: "This browser can't connect to the sender",
@@ -732,10 +757,12 @@ export const transfer = {
       noRelay: {
         title: "Couldn't connect directly to the sender",
         body: "Your networks probably couldn't connect directly, and our relay wasn't used: the sender hasn't allowed it, or it isn't available right now. Try again, or try another network, for example your phone's mobile data.",
+        offline: connectFirst,
       },
       server: {
         title: "Couldn't reach the server",
         body: "The problem may be our server or your internet connection. Wait a moment and try again.",
+        offline: connectFirst,
       },
       outdated: {
         title: "This page is out of date",
@@ -1062,14 +1089,17 @@ export const transfer = {
       offlineReceiving: {
         title: senderGone,
         body: `The secret wasn't shown. ${goBack}`,
+        offline: `The secret wasn't shown. ${connectFirst}`,
       },
       lost: {
         title: senderLost,
         body: `The secret wasn't shown. ${goBackFirst}`,
+        offline: `The secret wasn't shown. ${connectFirst}`,
       },
       lostReceiving: {
         title: senderLost,
         body: `The secret wasn't shown. Try again to make sure you get it. ${goBackFirst}`,
+        offline: `The secret wasn't shown. ${connectFirst}`,
       },
       checksum: {
         title: "The secret didn't arrive intact",

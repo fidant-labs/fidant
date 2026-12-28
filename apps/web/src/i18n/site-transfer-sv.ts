@@ -165,7 +165,9 @@ const traces: TraceTexts = {
 };
 
 const goBack =
-  "Be avsändaren gå tillbaka till Fidant och försök sedan igen. En telefon kan pausa Fidant medan en annan app används. Om det inte hjälper kan du be om en ny länk.";
+  "Be avsändaren kontrollera att länken finns kvar och ha Fidant öppet på skärmen, och försök sedan igen. Om länken är borta, be om en ny.";
+const connectFirst = "Anslut till internet och försök sedan igen.";
+const continues = "Om länken fortfarande fungerar kan nedladdningen fortsätta där den avbröts.";
 const goBackFirst =
   "Om avsändaren använder en telefon, be avsändaren gå tillbaka till Fidant innan du försöker igen.";
 const senderGone = "Avsändaren är inte längre ansluten";
@@ -420,6 +422,11 @@ export const transfer: TransferText = {
   },
   receive: {
     connecting: "Ansluter till avsändaren…",
+    ownNetwork: {
+      title: "Du är inte ansluten till internet",
+      connecting: "Du är inte ansluten till internet. Anslut för att fortsätta.",
+      back: { title: "Du är online igen", body: "Tryck på Försök igen för att fortsätta." },
+    },
     askingRelay:
       "Det gick inte att ansluta direkt. Väntar på att avsändaren tillåter vårt relä. Avsändaren måste ha Fidant öppet och svara där.",
     askingLong: "Det här tar tid. Kontakta avsändaren och be om ett svar i Fidant.",
@@ -485,6 +492,7 @@ export const transfer: TransferText = {
         lost: {
           title: senderLost,
           body: `Ingenting togs emot. ${goBackFirst}`,
+          offline: `Ingenting togs emot. ${connectFirst}`,
         },
         invalid: {
           title: "Något gick fel med överföringen",
@@ -542,6 +550,7 @@ export const transfer: TransferText = {
       unsaved: (files: number) =>
         files > 1 ? "Tryck på Ladda ner för varje fil" : "Tryck på Ladda ner för att spara filen",
       stopped: "Inte mottaget",
+      link: "Länken går inte att använda",
     },
     notify: {
       checkTitle: "Kontrollnumret är klart",
@@ -558,7 +567,6 @@ export const transfer: TransferText = {
           : secrets === 1
             ? "Öppna fliken för att se den."
             : "Vi har kontrollerat det: det här är exakt det som skickades.",
-      stoppedTitle: "Inte mottaget",
       stoppedBody: "Öppna fliken för att se varför.",
     },
     whatHappened: "Vad som hände",
@@ -568,6 +576,13 @@ export const transfer: TransferText = {
     encryptionEmailed:
       "AES-256-GCM. Fidant mejlade den här länken, så vår server hade nyckeln en gång.",
     sha256Checked: "SHA-256, kontrollerad",
+    requestProblems: {
+      lostReceiving: {
+        title: senderLost,
+        body: `Försök igen. Nedladdningen kan fortsätta där den avbröts. ${goBackFirst}`,
+        offline: `${connectFirst} Nedladdningen kan fortsätta där den avbröts.`,
+      },
+    },
     problems: {
       badLink: {
         title: "Länken fungerar inte",
@@ -575,7 +590,7 @@ export const transfer: TransferText = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: goBack,
+        body: `Antingen gäller den inte längre, eller så är avsändaren inte ansluten just nu. ${goBack}`,
       },
       unbound: {
         title: "Länken fungerar inte längre",
@@ -592,14 +607,17 @@ export const transfer: TransferText = {
       offline: {
         title: senderGone,
         body: goBack,
+        offline: connectFirst,
       },
       offlineReceiving: {
         title: senderGone,
-        body: `Nedladdningen kan vara ofullständig och fortsätter där den avbröts om det går. ${goBack}`,
+        body: `Nedladdningen kan vara ofullständig. ${goBack}`,
+        offline: `${connectFirst} ${continues}`,
       },
       lost: {
         title: senderLost,
         body: `Ingenting sparades. ${goBackFirst}`,
+        offline: `Ingenting sparades. ${connectFirst}`,
       },
       differed: {
         title: "Numren stämde inte",
@@ -613,7 +631,8 @@ export const transfer: TransferText = {
       },
       lostReceiving: {
         title: senderLost,
-        body: `Försök igen. Nedladdningen fortsätter där den avbröts om det går. ${goBackFirst}`,
+        body: `Försök igen. ${continues} ${goBackFirst}`,
+        offline: `${connectFirst} ${continues}`,
       },
       senderBusy: {
         title: "Länken är upptagen",
@@ -641,6 +660,7 @@ export const transfer: TransferText = {
       connect: {
         title: "Det gick inte att ansluta till avsändarens enhet",
         body: `Era två enheter kunde inte nå varandra. ${goBackFirst}`,
+        offline: connectFirst,
       },
       browser: {
         title: "Den här webbläsaren kan inte ansluta till avsändaren",
@@ -649,10 +669,12 @@ export const transfer: TransferText = {
       noRelay: {
         title: "Det gick inte att ansluta direkt till avsändaren",
         body: "Era nätverk kunde troligen inte ansluta direkt till varandra, och vårt relä användes inte: avsändaren har inte tillåtit det, eller så är det inte tillgängligt just nu. Försök igen, eller prova ett annat nätverk, till exempel mobildata i din telefon.",
+        offline: connectFirst,
       },
       server: {
         title: "Det gick inte att nå servern",
         body: "Det kan bero på vår server eller din internetanslutning. Vänta en stund och försök igen.",
+        offline: connectFirst,
       },
       outdated: {
         title: "Den här sidan är inaktuell",
@@ -939,14 +961,17 @@ export const transfer: TransferText = {
       offlineReceiving: {
         title: senderGone,
         body: `Hemligheten visades inte. ${goBack}`,
+        offline: `Hemligheten visades inte. ${connectFirst}`,
       },
       lost: {
         title: senderLost,
         body: `Hemligheten visades inte. ${goBackFirst}`,
+        offline: `Hemligheten visades inte. ${connectFirst}`,
       },
       lostReceiving: {
         title: senderLost,
         body: `Hemligheten visades inte. Försök igen för att vara säker på att du får den. ${goBackFirst}`,
+        offline: `Hemligheten visades inte. ${connectFirst}`,
       },
       checksum: {
         title: "Hemligheten kom inte fram oskadd",
