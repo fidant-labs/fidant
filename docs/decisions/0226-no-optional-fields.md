@@ -41,3 +41,25 @@ A requester's side from before never asks for an optional field, so it never get
 | B. An optional mark on any field, sent as a key beside `fields` | Covers files and texts too. Needs no new floor.                                                                                   | A box per field in the builder, "optional" and a way to clear a picked radio button on the submit page, an empty answer that every list of answers must show as skipped, a way to skip a given field in `fidant submit` and to mark one in `fidant request`, and a key in the template format. An older sender still can't skip, and isn't told that it could. |
 | C. Let a choice with several picks take none, with no mark      | The smallest change to the page. "Pick one or more" becomes "Pick any".                                                           | A requester's page from before refuses the empty answer after the sender pressed Submit. Requesters who need an answer lose the check. Nothing for one pick, texts or files.                                                                                                                                                                                   |
 | D. A second request for what is optional, as 0109 says          | Nothing to build.                                                                                                                 | Two links to send and two answers to match by hand. For a group, nothing ties a person's two answers together.                                                                                                                                                                                                                                                 |
+
+## Decision
+
+Option A. Every field stays required, and a choice that someone may want to skip gets an option that says so.
+
+1. **The habit.** Whoever writes a choice field adds an option such as "No starter" when someone may want none. The sender picks it like any other.
+2. **Agents.** `/request-template.txt` tells agents to add one, and its example has "No extras" in "Extras".
+3. **Nothing else changes:** not FORM, the bundle, the template format, the request and submit pages, or the CLI.
+4. **What would change this.** Someone who needs a file that only some senders have, such as a power of attorney beside a signed contract. The extra option can't do that. Option B then gets an issue of its own, and starts from here:
+   - `"optional":[<places>]` beside `fields` in FORM, and `"optional":true` on a template's field;
+   - an item for every field still, so the places keep matching, with an empty text for a skipped one of any kind, which a requester's side takes only for a field it marked;
+   - the submit page, the request page, `fidant submit` and `fidant request` in the same pull request, or gaps in `apps/cli/src/parity.ts`;
+   - no new `FRAME_VERSION` or `MINIMUM_CLI`. A sender's page or CLI from before asks for every field, as today.
+
+We chose A over B because the one case we know of is a choice, which A covers in every release, and because "No starter" tells the requester more than an empty answer. B costs a control or an option in four places for a need that nobody has reported.
+
+## Consequences
+
+- A person who builds a form by hand isn't told of the habit. A sender who can't skip a choice has to ask the requester, whose form is fixed once it has a link.
+- With several picks, "No starter" and a starter can be picked together. The requester sees both and has to ask.
+- A form can't ask for a file that only some senders have. The requester makes a second request for it, as 0109 says, or asks for it in a text.
+- The lunch order demo keeps its form.
