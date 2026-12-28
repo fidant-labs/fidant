@@ -161,7 +161,7 @@ export type ReceiverEnd =
   | { type: "error"; problem: ReceiverProblem }
   /** The requester said no to the files (0132): exit 20. Only with `ask`, and never with `group`. */
   | { type: "declined" }
-  /** The same sender sent an answer again that its link had saved, and this copy is gone (0235). Only with `group`. */
+  /** The same sender sent its latest saved answer again, and this copy is gone (0235). Only with `group`. */
   | { type: "repeated" }
   /** stop() ended it. */
   | { type: "stopped" };
@@ -290,8 +290,8 @@ export type ReceiverOptions = SignalingServer & {
   from?: string;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
-  /** With `group`: what the link has saved, which all its receivers share, so that a repeat is told apart (0235). */
-  listed?: Set<string>;
+  /** With `group`: each sender key's latest saved answer, which all the link's receivers share, so that a repeat is told apart (0235). */
+  listed?: Map<string, string>;
   /** The most bytes the files of one submission may have together (0136, 0222). Never set with SECRET_FORM: main.ts refuses it. */
   maxSize?: number;
   onEvent(event: ReceiverEvent): void;
@@ -477,7 +477,7 @@ function receive(
                 from: options.from ?? "",
                 // The run ends with every pairing's end: whoever collects parks a fresh one.
                 group: {
-                  listed: options.listed ?? new Set(),
+                  listed: options.listed ?? new Map(),
                   onPaired() {},
                   onEnded() {},
                   onFailed() {},

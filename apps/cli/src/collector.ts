@@ -66,8 +66,8 @@ export function collectRequest(
   const { report, receive = receiveRequest, max, ...receiverOptions } = options;
   /** What each receiver reserves until its offer says the files' size. */
   const reserved = options.maxSize ?? MAX_GROUP_FILES_BYTES;
-  /** What this link has saved, in memory until the run ends (0235). */
-  const listed = new Set<string>();
+  /** Each sender key's latest saved answer, in memory until the run ends (0235). */
+  const listed = new Map<string, string>();
   /** The receivers that haven't saved their files or ended, at most one of them not paired. */
   const runs = new Map<Receiver, { paired: boolean; accepted: boolean }>();
   /** How many receivers aren't done: `runs`, and those that delivered and hold their socket. */

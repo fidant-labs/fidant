@@ -253,7 +253,7 @@
 // the offer, receiveFile cuts a sender that stalls, and the attempt ends as declined and keeps its
 // socket as after a delivery (decision 0125).
 // A sender whose RECEIPT was lost sends all of it again. It gets RECEIPT for that too, but an answer
-// in the link's `listed` calls `repeated`, not `received` (decision 0235).
+// that is still its key's latest in the link's `listed` calls `repeated`, not `received` (decision 0235).
 
 import type {
   CodeResult,
@@ -508,7 +508,7 @@ export type ReceiverHooks = {
   check?(blob: Blob): Promise<boolean>;
   /** RECEIPT went out, even if the attempt ended meanwhile; it then ends as received. */
   received?(result: Arrived): void;
-  /** In place of `received`, for an answer that the group's link has listed already (decision 0235). */
+  /** In place of `received`, for an answer that equals its sender's latest on the group's link (decision 0235). */
   repeated?(): void;
   /**
    * All of it arrived and the sink closed, but the connection was lost before RECEIPT went out; the
@@ -544,10 +544,10 @@ export type ReceiverRequest = {
       /** A group's link (decision 0108): one pairing, no pin. */
       group: {
         /**
-         * The answers the link has listed, for all its pairings: sender key, checksum and name, at
-         * most MAX_SUBMISSIONS of them (decision 0235).
+         * Each sender key's latest answer that the link has listed, its checksum and name, for all
+         * the link's pairings: at most MAX_SUBMISSIONS of them (decision 0235).
          */
-        listed: Set<string>;
+        listed: Map<string, string>;
         /** Once the sender's key holds. */
         onPaired(): void;
         /** When the paired page's pairing ended, and how. */
@@ -1594,11 +1594,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
-            const answer = `${senderKey} ${encodeBase64url(result.sha256)} ${name}`;
-            if (group?.listed.has(answer)) {
+            const answer = `${encodeBase64url(result.sha256)} ${name}`;
+            if (group && senderKey !== undefined && group.listed.get(senderKey) === answer) {
               hooks.repeated?.();
             } else {
-              group?.listed.add(answer);
+              if (group && senderKey !== undefined) {
+                group.listed.set(senderKey, answer);
+              }
               hooks.received?.(result);
             }
             settle({ type: "received" }, linger);

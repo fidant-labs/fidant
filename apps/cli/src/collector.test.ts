@@ -479,7 +479,10 @@ test("an old server ends the collecting at once", async () => {
  * Collects on real receivers, each on a socket of its own as on the network, into a new folder.
  * `pair` pairs a sender with the parked receiver, and the function it gives sends one file.
  */
-async function real(t: TestContext, limits: { max?: number } = {}) {
+async function real(
+  t: TestContext,
+  { linger = 1, ...limits }: { max?: number; linger?: number } = {},
+) {
   const folder = await mkdtemp(join(tmpdir(), "fidant-collector-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const request = await createRequest("https://fidant.test");
@@ -506,7 +509,7 @@ async function real(t: TestContext, limits: { max?: number } = {}) {
       return socket.f.seams.createPeer(options);
     },
     rtc: fakes().seams.rtc,
-    delays: { linger: 1, closeWait: 1 },
+    delays: { linger, closeWait: 1 },
     report: () => ({ onEvent: () => {}, onEnd: (end) => ends.push(end) }),
   });
   t.after(() => collector.stop());
@@ -541,7 +544,8 @@ async function real(t: TestContext, limits: { max?: number } = {}) {
         },
         secret: link.secret,
         attempt: parked.attempt,
-        signal: new AbortController().signal,
+        // A RECEIPT that never comes fails the test instead of hanging it.
+        signal: AbortSignal.timeout(10_000),
         onAccepted: () => {},
         onProgress: () => {},
       });
@@ -571,7 +575,7 @@ test("real receivers save two senders' files around one that fails", async (t) =
 });
 
 test("an answer that the same sender sends again is delivered but saved and counted once", async (t) => {
-  const { folder, collector, ends, newKey, pair } = await real(t, { max: 5 });
+  const { folder, collector, ends, newKey, pair } = await real(t, { max: 6 });
   const anna = await newKey();
   const took = { type: "receipt", match: true };
   const send = async (text: string, sender?: RequestTarget, from = "Anna") => {
@@ -586,12 +590,28 @@ test("an answer that the same sender sends again is delivered but saved and coun
   assert.deepEqual(await readdir(folder), ["cv.txt"]);
 
   assert.equal(await send("changed", anna), "saved");
+  assert.equal(await send("same", anna), "saved", "changed back");
   assert.equal(await send("same", anna, "Anna Ek"), "saved");
   assert.equal(await send("same", await newKey()), "saved");
-  assert.equal(await send("changed", anna), "repeated");
-  assert.equal(await send("fifth"), "saved");
-  assert.deepEqual(await collector.done, { saved: 5 });
-  assert.equal((await readdir(folder)).length, 5);
+  assert.equal(await send("same", anna, "Anna Ek"), "repeated", "after another sender's");
+  assert.equal(await send("sixth"), "saved");
+  assert.deepEqual(await collector.done, { saved: 6 });
+  assert.equal((await readdir(folder)).length, 6);
+});
+
+test("a repeat's copy is gone and its end is told while its socket is still held", async (t) => {
+  const { folder, sockets, ends, newKey, pair } = await real(t, { linger: 5000 });
+  const anna = await newKey();
+  await (await pair(anna))("same");
+  await until(() => ends.length === 1, "the first end");
+  await (await pair(anna))("same");
+  await until(() => ends.length === 2, "the repeat's end");
+  assert.equal(ends[1]?.type, "repeated");
+  assert.deepEqual(await readdir(folder), ["cv.txt"]);
+  assert.equal(sockets[1]?.f.closes(), 0, "the socket is still held");
+  for (const { f } of sockets.slice(0, 2)) {
+    f.receive({ t: "host-gone" });
+  }
 });
 
 test("the same file with a checksum that doesn't match it is no repeat", async (t) => {

@@ -146,7 +146,7 @@ export function RequestLink({
   const groupRequests = useRef(
     new Map<number, { request: ReceiveRequest; onReport(report: RequestReport): void }>(),
   );
-  const listed = useRef(new Set<string>());
+  const listed = useRef(new Map<string, string>());
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");

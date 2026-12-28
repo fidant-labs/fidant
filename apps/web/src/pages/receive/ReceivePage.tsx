@@ -139,8 +139,8 @@ type OneToOneRequest = {
 
 /** A group request (decision 0108) has no pin: each sender's key holds only for its own pairing. */
 type GroupRequest = {
-  /** What the card's receive pages have listed, so an answer sent again isn't listed twice (decision 0235). */
-  listed: Set<string>;
+  /** Each sender key's latest listed answer, for all the card's receive pages, so one sent again isn't listed twice (decision 0235). */
+  listed: Map<string, string>;
   /**
    * Called with the submission once RECEIPT went out, even if the page stopped meanwhile, since
    * its sender heard "delivered".
