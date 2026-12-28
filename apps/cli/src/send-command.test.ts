@@ -110,7 +110,12 @@ const ATTEMPT = "A".repeat(22);
 const SECRET = "hunter2 🔑";
 
 /** Runs the CLI on the fakes until the link is out, then joins it once. */
-async function joined(input: SenderInput, isTTY: boolean, upgrade?: string) {
+async function joined(
+  input: SenderInput,
+  isTTY: boolean,
+  upgrade?: string,
+  events?: ReturnType<typeof signals>["events"],
+) {
   const f = fakes();
   const out: string[] = [];
   const err = { text: "" };
@@ -125,6 +130,7 @@ async function joined(input: SenderInput, isTTY: boolean, upgrade?: string) {
     relayUrls: undefined,
     waitMs: WAIT_MS,
     ...(upgrade !== undefined && { upgrade }),
+    ...(events && { events }),
     sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
     io: {
       out(line) {
@@ -145,7 +151,7 @@ async function joined(input: SenderInput, isTTY: boolean, upgrade?: string) {
   const linkId = host?.t === "host" ? (host.links[0] ?? "") : "";
   const peer = await f.join(linkId, ATTEMPT);
   const secret = new URL(out[0] as string).hash.slice(1);
-  return { code, out, err, peer, secret };
+  return { code, out, err, peer, secret, join: (attempt: string) => f.join(linkId, attempt) };
 }
 
 /** The secret, its UTF-8 length and its progress line never reach stderr. */
@@ -337,6 +343,107 @@ test("a delivery's end line says that it went straight only when it did", () => 
 });
 
 /** Runs the CLI with --to names on the fakes until every link is out. */
+const EARLIER = "An earlier try may have arrived, so ask them before you send it again.";
+const AGAIN = `${"B".repeat(21)}A`;
+
+/** Takes everything on `peer`, then loses the connection before the receipt. */
+async function loseReceipt(
+  peer: Awaited<ReturnType<typeof joined>>["peer"],
+  channel: RTCDataChannel,
+) {
+  let frames = 0;
+  const send = channel.send.bind(channel) as (data: Uint8Array) => void;
+  Object.assign(channel, {
+    send(data: Uint8Array) {
+      frames += 1;
+      send(data);
+    },
+  });
+  peer.onOpen?.(channel, openInfo());
+  // INIT, META, one CHUNK and END.
+  while (frames < 4) {
+    await tick();
+  }
+  await tick();
+  peer.onClose?.("channel-closed");
+}
+
+test("a decline after a try that lost its receipt says that the earlier one may have arrived", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false);
+  await loseReceipt(run.peer, acceptingChannel(run.secret, ATTEMPT, 1));
+  const next = await run.join(AGAIN);
+  next.onOpen?.(acceptingChannel(run.secret, AGAIN, 0, 0, "decline"), openInfo());
+  assert.equal(await run.code, EXIT.declined);
+  assert.ok(run.err.text.endsWith(`The recipient declined the file. ${EARLIER}\n`), run.err.text);
+});
+
+test("a secret that a later connection can't carry doesn't say that nothing was sent once a try lost its receipt", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ texts: [SECRET] }, false);
+  await loseReceipt(run.peer, acceptingChannel(run.secret, ATTEMPT, 1));
+  const next = await run.join(AGAIN);
+  next.onOpen?.(silentChannel(), openInfo("direct", 16384));
+  assert.equal(await run.code, EXIT.failed);
+  assert.doesNotMatch(run.err.text, /Nothing was sent/);
+  assert.ok(
+    run.err.text.endsWith(
+      `wasn't sent this time, because the text's length would have shown on this connection. ${EARLIER}\n`,
+    ),
+    run.err.text,
+  );
+});
+
+test("a delivery after a try that lost its receipt says nothing of it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false);
+  await loseReceipt(run.peer, acceptingChannel(run.secret, ATTEMPT, 1));
+  const next = await run.join(AGAIN);
+  next.onOpen?.(acceptingChannel(run.secret, AGAIN, 1, 0, "take"), openInfo());
+  assert.equal(await run.code, EXIT.delivered);
+  assert.doesNotMatch(run.err.text, /may have arrived/);
+});
+
+for (const isTTY of [false, true]) {
+  test(`a signal after a try that lost its receipt says on a line of its own that it may have arrived${isTTY ? " (a terminal)" : ""}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const s = signals();
+    const run = await joined({ paths: [join(dir, "file.txt")] }, isTTY, undefined, s.events);
+    await loseReceipt(run.peer, acceptingChannel(run.secret, ATTEMPT, 1));
+    s.emitter.emit("SIGINT", "SIGINT");
+    assert.equal(await run.code, 130);
+    assert.ok(run.err.text.endsWith(`\n${EARLIER}\n`), run.err.text);
+  });
+}
+
+test("no end line but a delivery's or a closed link's leaves out an earlier try that may have arrived, or says to just retry", () => {
+  for (const outcome of [
+    "declined",
+    "mismatch",
+    "unsendable",
+    "unfillable",
+    "used-up",
+    "too-slow",
+    "outdated",
+    "peer-outdated",
+    "failed",
+  ] satisfies SendOutcome[]) {
+    for (const line of [
+      messageFor(outcome, "file", "upgrade it", false, true, true),
+      namedMessageFor(outcome, "file", "upgrade it", false, true),
+    ]) {
+      assert.ok(line.endsWith(EARLIER), `${outcome}: ${line}`);
+      assert.doesNotMatch(line, /[Nn]othing was sent|to retry/, outcome);
+    }
+  }
+  for (const outcome of ["delivered", "closed"] satisfies SendOutcome[]) {
+    assert.equal(
+      messageFor(outcome, "file", "", false, false, true),
+      messageFor(outcome, "file", ""),
+    );
+  }
+});
+
 async function named(input: SenderInput, names: string[], isTTY: boolean, upgrade?: string) {
   const f = fakes();
   const out: string[] = [];
@@ -1093,6 +1200,26 @@ test("fidant submit times out with 124 when the last refusal is long past", asyn
 });
 
 const FILE_FORM = encodeFields([{ kind: "file", label: "Signed contract" }]);
+
+test("fidant submit used up after a try that lost its receipt says to ask, not to run it again", async (t) => {
+  const run = await submitting(t);
+  for (const id of ["A", "B", "C", "D", "E"]) {
+    const attempt = `${id.repeat(21)}A`;
+    const peer = await run.f.join(run.linkId, attempt);
+    peer.onOffer?.();
+    await loseReceipt(
+      peer,
+      acceptingChannel(run.answer.link.secret, attempt, 1, 0, "accept", undefined, FILE_FORM),
+    );
+  }
+  assert.equal(await run.code, EXIT.failed);
+  assert.ok(
+    run.err.text.endsWith(
+      `The connection to the requester's side ended 5 times, so this run makes no more. ${EARLIER}\n`,
+    ),
+    run.err.text,
+  );
+});
 
 /** Opens an attempt on the request's link whose page sends `form` and then declines. */
 async function offerForm(
