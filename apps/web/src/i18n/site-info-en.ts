@@ -197,6 +197,17 @@ export const info = {
         ],
       },
       {
+        heading: "How the code we serve is checked",
+        body: [
+          "Several times a day, and after new releases, a job on GitHub compares what fidant.se serves with a build of the public code, and reports a difference in a public issue. GitHub decides when the scheduled runs start, so hours can pass between two of them.",
+          "The check finds only code that differs from the public code, and only after it has been served. It doesn't show that the public code and the packages it is built with are safe. It can miss code that is served only briefly between two runs, only to some visitors, or by a server that recognises the check. We control the check too, and could change it or switch it off. A break-in at GitHub could fool it, because GitHub also builds the code it compares with.",
+        ],
+        link: [
+          "See the check's runs on GitHub",
+          "https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml?query=event%3Aschedule",
+        ],
+      },
+      {
         heading: "The CLI",
         body: [
           "This page covers the web app. The CLI sends and receives in a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",

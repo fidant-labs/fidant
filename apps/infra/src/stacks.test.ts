@@ -2416,6 +2416,50 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
   }
 });
 
+test("six failed hourly looks in a row at the site check's runs email the alert address, and so do looks that stop, once the alarm's evaluation range holds no good one", () => {
+  const box = appBox();
+  const fn = onlyId(box, "AWS::Lambda::Function", /^SiteCheck/);
+  const properties = box.findResources("AWS::Lambda::Function")[fn]?.Properties;
+  assert.equal(properties.Runtime, "nodejs24.x");
+  assert.equal(properties.Handler, "index.handler");
+  assert.equal(properties.Timeout, 30);
+  const role = properties.Role["Fn::GetAtt"][0];
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::IAM::Policy")).filter(
+      (policy) => policy.Properties.Roles?.[0].Ref === role,
+    ),
+    [],
+    "it calls nothing in AWS",
+  );
+  box.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+    FunctionName: { Ref: fn },
+    MaximumRetryAttempts: 0,
+  });
+  const [rule] = Object.values(box.findResources("AWS::Events::Rule")).filter((found) =>
+    JSON.stringify(found.Properties.Targets).includes(fn),
+  );
+  assert.equal(rule?.Properties.ScheduleExpression, "rate(1 hour)");
+  assert.deepEqual(
+    Object.keys(rule?.Properties.Targets[0]).filter((key) => key.startsWith("Input")),
+    [],
+    "the function gets the scheduled event itself, with its time",
+  );
+  const [alarm] = alarmsNamed(box, "Fidant site check has stopped");
+  assert.ok(alarm);
+  assert.equal(alarm.Namespace, "AWS/Lambda");
+  assert.equal(alarm.MetricName, "Errors");
+  assert.deepEqual(alarm.Dimensions, [{ Name: "FunctionName", Value: { Ref: fn } }]);
+  assert.equal(alarm.Statistic, "Minimum");
+  assert.equal(alarm.Period, 3600);
+  assert.equal(alarm.Threshold, 1);
+  assert.equal(alarm.ComparisonOperator, "GreaterThanOrEqualToThreshold");
+  assert.equal(alarm.EvaluationPeriods, 6);
+  assert.equal(alarm.DatapointsToAlarm, 6);
+  assert.equal(alarm.TreatMissingData, "breaching");
+  assert.deepEqual(alarm.AlarmActions, [alertTopic(box)]);
+  assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
+});
+
 test("a relay that is down and a status that can't be read each email the alert address after 10 minutes", () => {
   const box = appBox();
   const notify = [alertTopic(box)];
@@ -2754,7 +2798,10 @@ test("the function behind those settings may only set notification topics and fo
   const box = appBox();
   const functions = Object.entries(box.findResources("AWS::Lambda::Function")).filter(
     ([id]) =>
-      !id.startsWith("RelayCap") && !id.startsWith("MailPause") && !id.startsWith("RelayKeyPair"),
+      !id.startsWith("RelayCap") &&
+      !id.startsWith("MailPause") &&
+      !id.startsWith("RelayKeyPair") &&
+      !id.startsWith("SiteCheck"),
   );
   assert.equal(functions.length, 1);
   const [functionId, fn] = functions[0] ?? [];
