@@ -2,6 +2,7 @@ import {
   CHECK_ATTEMPTS,
   CHECK_LIMIT,
   INTERRUPTED,
+  LINK_CLOSED,
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
@@ -47,13 +48,15 @@ export function problemOf(
     case undefined:
       return undefined;
     case INTERRUPTED:
-      return status.interrupted;
+      return r.unconfirmed ? status.unconfirmed : status.interrupted;
     case CHECK_LIMIT:
       return status.usedUp(CHECK_ATTEMPTS);
     case TOO_SLOW:
       return ended(t, files ? "tooSlowOrBig" : "tooSlow", usedUp);
     case TOO_SMALL_FOR_TEXT:
       return ended(t, "unsendable", usedUp);
+    case LINK_CLOSED:
+      return `${status.closed} ${status.closedNext}`;
     case SENDER_OUTDATED:
       return t.outdated;
     case RECIPIENT_OUTDATED:

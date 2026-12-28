@@ -17,6 +17,7 @@ import {
   hostedLinks,
   INTERRUPTED,
   initialSenderState,
+  LINK_CLOSED,
   RECIPIENT_OUTDATED,
   type Recipient,
   refusesRelay,
@@ -836,6 +837,47 @@ test("a decline while receiving on a request link fails and locks it", () => {
   const late = update(stopped.state, joined(linkId, B));
   assert.equal(late.state, stopped.state);
   assert.deepEqual(late.effects, [{ type: "refuse", linkId, attempt: B, reason: "used" }]);
+});
+
+test("closed fails and locks a connecting request link, and nothing else", () => {
+  const link = createLink(ORIGIN);
+  const { linkId } = link;
+  const add = { type: "add", link, name: "", jobKey: "key" } as const;
+  const { state } = run(initialSenderState, add, joined(linkId, A));
+  const closed = update(state, { type: "closed", linkId });
+  const recipient = findRecipient(closed.state, linkId);
+  assert.equal(recipient?.status, "failed");
+  assert.equal(recipient?.error, LINK_CLOSED);
+  assert.deepEqual(closed.effects, [{ type: "close", linkId }]);
+  assert.deepEqual(hostedLinks(closed.state), []);
+
+  const offered = update(state, { type: "channel-open", linkId }).state;
+  assert.equal(update(offered, { type: "closed", linkId }).state, offered);
+  const own = withRecipient();
+  const connecting = update(own.state, joined(own.linkId, A)).state;
+  assert.equal(update(connecting, { type: "closed", linkId: own.linkId }).state, connecting);
+});
+
+test("a file may have arrived only once an attempt that sent its END was lost, and then it stays so", () => {
+  const { state: s0, linkId } = withRecipient();
+  const receiving = (attempt: string): SenderAction[] => [
+    joined(linkId, attempt),
+    { type: "channel-open", linkId },
+    { type: "accepted", linkId },
+    { type: "progress", linkId, bytesSent: 7 },
+  ];
+  const endSent: SenderAction = { type: "end-sent", linkId };
+  const dropped: SenderAction = { type: "dropped", linkId };
+  const unconfirmed = (...actions: SenderAction[]) =>
+    findRecipient(run(s0, ...actions).state, linkId)?.unconfirmed;
+
+  assert.equal(unconfirmed(...receiving(A), dropped), undefined, "END never went out");
+  assert.equal(unconfirmed(...receiving(A), endSent), undefined, "not lost yet");
+  assert.equal(unconfirmed(...receiving(A), endSent, { type: "declined", linkId }), undefined);
+  const lost = [...receiving(A), endSent, dropped];
+  assert.equal(unconfirmed(...lost), true);
+  assert.equal(unconfirmed(...lost, ...receiving(B), dropped), true, "lost before END after it");
+  assert.equal(unconfirmed(...receiving(A), dropped, ...receiving(B), dropped), undefined);
 });
 
 test("a decline while receiving on a recipient link is a decline, and the link stays hosted", () => {

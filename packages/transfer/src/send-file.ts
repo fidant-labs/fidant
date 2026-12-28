@@ -165,6 +165,8 @@ export type SendFileOptions = {
   onAccepted(offset: number): void;
   /** File bytes that have left the channel's buffer so far. Throttled. */
   onProgress(bytesSent: number): void;
+  /** All of the file and END went out: from here on the recipient can have everything. */
+  onEndSent?(): void;
 } & (
   | SendPayload
   | {
@@ -349,6 +351,7 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
     const sha256 = await abortable(payload.sha256, signal);
     await send(await writer.encrypt(SenderKind.END, encodeEnd(sha256, file.size)));
     ended = true;
+    options.onEndSent?.();
 
     const theirs = await abortable(receipt, signal);
     clearInterval(progressTimer);

@@ -14,6 +14,7 @@
 // the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
 // one. Progress and sizes are hidden once a pick or a typed text is in the answer.
 
+import { stat } from "node:fs/promises";
 import { OWN_FINGERPRINT_LABEL, type RequestTarget } from "@fidant/transfer/request";
 import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
@@ -58,6 +59,10 @@ const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} 
 /** The end line when the request's side stopped the submission after accepting it (0125). Only one with `files` can be too large (0222). */
 const tooSlow = (files: boolean) =>
   `The requester's side stopped the submission before all of it had arrived${files ? ": it took too long, or the files are larger than they take. If the files may be too large, ask how much they take. Otherwise, run" : ", most likely because it took too long. Run"} fidant submit again to retry.`;
+
+/** The end line when the request's page proved that its link has closed (0227). */
+const CLOSED =
+  "This request link has closed: the person who asked takes no more submissions on it. Yours wasn't confirmed as received. Ask them for a new link if you still need to submit.";
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another
@@ -417,7 +422,12 @@ export async function runSend(
   }
   // One unnamed link gives exactly one result.
   const outcome = results[0]?.outcome ?? "failed";
-  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, paths.length > 0));
+  // As the submit page: empty files alone can't be too large. A file that is gone counts as not empty.
+  let files = false;
+  for (const path of paths) {
+    files ||= (await stat(path).catch(() => undefined))?.size !== 0;
+  }
+  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, files));
   return exitCodeFor(outcome);
 }
 
@@ -445,6 +455,8 @@ export function messageFor(
       return "The recipient's checksum did not match.";
     case "timeout":
       return `Nobody took the ${what} in time.`;
+    case "interrupted":
+      return `The connection was lost while the ${what} was on its way, and it wasn't confirmed as delivered in time. It may have arrived, so ask them before you send it again.`;
     case "taken":
       return TAKEN;
     case "unsendable":
@@ -455,6 +467,8 @@ export function messageFor(
       return USED_UP;
     case "too-slow":
       return tooSlow(files);
+    case "closed":
+      return CLOSED;
     case "outdated":
       return sentence(senderOutdatedWords(upgrade));
     case "peer-outdated":
@@ -482,6 +496,8 @@ export function namedMessageFor(
       return "the checksum did not match.";
     case "timeout":
       return `nobody took the ${what} in time.`;
+    case "interrupted":
+      return `the connection was lost while the ${what} was on its way, and it wasn't confirmed as delivered in time. It may have arrived, so ask them before you send it again.`;
     case "taken":
       return TAKEN;
     case "unsendable":
@@ -492,6 +508,8 @@ export function namedMessageFor(
       return USED_UP;
     case "too-slow":
       return tooSlow(false);
+    case "closed":
+      return CLOSED;
     case "outdated":
       return `${senderOutdatedWords(upgrade)}.`;
     case "peer-outdated":
@@ -507,6 +525,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "delivered":
       return EXIT.delivered;
     case "declined":
+    case "closed":
       return EXIT.declined;
     case "mismatch":
     case "unsendable":
@@ -518,6 +537,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "failed":
       return EXIT.failed;
     case "timeout":
+    case "interrupted":
       return EXIT.timeout;
     case "taken":
       return EXIT.error;

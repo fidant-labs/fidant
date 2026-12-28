@@ -40,6 +40,7 @@ import {
   sendFile,
   watchReads,
 } from "./send-file.ts";
+import { acceptingChannel } from "./sender-fakes.ts";
 import {
   MAX_TEXT_BYTES,
   MAX_TEXT_LENGTH,
@@ -287,6 +288,29 @@ test("sends a file and reports a matching receipt", async () => {
     from: "Anna",
   });
   assert.equal(o.progress.at(-1), bytes.length);
+});
+
+test("onEndSent is called once all of the file and END went out, and not before", async () => {
+  const { secret } = createLink("https://localhost");
+  for (const credit of [0, 1]) {
+    const abort = new AbortController();
+    const o = options(
+      acceptingChannel(secret, ATTEMPT, credit),
+      secret,
+      new Uint8Array(5),
+      abort.signal,
+    );
+    let ends = 0;
+    const result = sendFile({ ...o.value, onEndSent: () => ends++ });
+    const rejected = assert.rejects(result);
+    for (let turn = 0; turn < 200 && ends === 0; turn++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(o.wasAccepted(), true);
+    assert.equal(ends, credit, `${credit} CHUNK granted`);
+    abort.abort();
+    await rejected;
+  }
 });
 
 test("sends an empty file", async () => {

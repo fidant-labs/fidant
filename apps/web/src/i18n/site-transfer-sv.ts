@@ -487,6 +487,8 @@ export const transfer: TransferText = {
       "Öppna bara filer från personer du litar på. Fidant söker inte igenom dem efter virus.",
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
+    untold:
+      "Det här kom fram, men anslutningen bröts innan vi hann meddela avsändaren. På deras sida kan det stå att överföringen avbröts, så berätta för dem att det kom fram. Du behöver inte försöka igen.",
     saveFile: "Spara filen",
     straight: "Det kom direkt från avsändarens enhet",
     doneCaption: "Skickat från avsändarens enhet till din. Krypterat hela vägen.",
@@ -723,6 +725,8 @@ export const transfer: TransferText = {
         `Förfrågan har fått ${max} svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
       fullTab: (size: string) =>
         `Grupplänkarna på sidan har fått så många filer som ryms i de ${size} av flikens minne som de delar på, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
+      tells:
+        "Fram till dess talar sidan också om för sena avsändare att länken har stängts, när den kan nå dem.",
       noRoom:
         "Grupplänkarna på sidan har inte plats för fler avsändare i flikens minne just nu. Länken tar emot nästa av sig själv när det blir plats: när ett pågående svar är klart, en länk slutar samla in eller du tar bort en länk.",
       again: "Gör en ny förfrågan",
@@ -829,6 +833,8 @@ export const transfer: TransferText = {
     statusLede: "Det går iväg så fort deras sida är ansluten.",
     locked: "Ta bort det nedan för att ändra vad du skickar in.",
     remove: "Ta bort det du skickar in",
+    waitingHint:
+      "Deras sida måste vara öppen. Den här sidan kan inte se om den är stängd, upptagen eller borta för gott. Håll sidan öppen, eller fråga den som skickade länken.",
     lostServer:
       "Anslutningen till servern bröts. Försöker ansluta igen… Det som redan är på väg kan komma fram. Håll sidan öppen.",
     fingerprint: "Din nyckels fingeravtryck:",
@@ -845,6 +851,8 @@ export const transfer: TransferText = {
       delivered: "Levererat till sidan hos den som bad om det",
       declined: "Den som bad om det avböjde.",
       interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
+      unconfirmed:
+        "Överföringen avbröts. Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen. Om deras sida ansluter igen görs ett nytt försök automatiskt.",
       failed: "Det kom inte fram oskadat.",
       unsendable:
         "Hemligheten skickades inte, eftersom dess längd skulle ha synts på den här anslutningen.",
@@ -854,6 +862,9 @@ export const transfer: TransferText = {
         "Mottagarsidan avbröt innan allt hade kommit fram, troligen för att det tog för lång tid. Inget levererades.",
       tooSlowOrBig:
         "Mottagarsidan avbröt innan allt hade kommit fram: det tog för lång tid, eller så är filerna större än vad mottagaren tar emot. Inget levererades.",
+      closed: "Länken har stängts. Den som bad om det tar inte emot fler svar på den.",
+      closedUnconfirmed: "Det finns ingen bekräftelse på att ditt kom fram.",
+      closedNext: "Be om en ny länk om du fortfarande behöver skicka in.",
       next: {
         declined: "Om de väntar på svar på länken igen erbjuds det på nytt.",
         failed: "Det skickas igen när deras sida ansluter igen.",

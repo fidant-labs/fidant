@@ -729,6 +729,21 @@ test("a refusal counts only for the pairing it names, and a held recipient's lef
   ]);
 });
 
+test("the left that answers a withdrawn link adds no line, and a later recipient's left does", () => {
+  const withdrawn = [host(LINK), joined([]), host(), left()];
+  assert.deepEqual(
+    kinds(play("sender", ...withdrawn)),
+    kinds(play("sender", ...withdrawn.slice(0, -1))),
+  );
+  assert.equal(
+    kinds(play("sender", ...withdrawn, host(LINK), joined([]), left())).at(-1),
+    "logLeft",
+  );
+  // A server from before that answer sends none, so the next pairing's left is its own.
+  const older = play("sender", ...withdrawn.slice(0, -1), host(LINK), joined([]), left());
+  assert.equal(kinds(older).at(-1), "logLeft");
+});
+
 test("allowing the relay ends the pairing but logs no refusal on either page", () => {
   const allow: SignalMessage = [
     "sent",
