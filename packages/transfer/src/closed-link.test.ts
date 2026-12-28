@@ -7,6 +7,9 @@ import { closedMarker } from "./peer-signal.ts";
 import { createRequest, joinRequest, parseRequestLink, type RequestTarget } from "./request.ts";
 import type { connectSignaling, SignalingClient } from "./signaling-client.ts";
 
+// The tests mock `setTimeout`, and WebCrypto takes real time.
+const realTimeout = setTimeout;
+
 /** One signaling socket the module opened, as a test drives it. */
 type Socket = {
   sent: ClientMessage[];
@@ -75,14 +78,15 @@ async function closedLink(t: TestContext) {
     last().receive({ t: "joined", link: request.linkId, attempt, iceServers: [], turn: false });
   const key = (from: RequestTarget) =>
     last().receive({ t: "relay", link: request.linkId, data: from.jobKey });
-  /** What the socket relayed, once it did. */
-  const answer = async (socket = last()) => {
-    for (let i = 0; i < 500; i += 1) {
+  /** What the last socket relayed, once it did, or nothing after `ms`. */
+  const answer = async (ms = 10_000) => {
+    const socket = last();
+    for (const end = Date.now() + ms; Date.now() < end; ) {
       const relay = socket.sent.find((message) => message.t === "relay");
       if (relay?.t === "relay") {
         return relay.data;
       }
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => realTimeout(resolve, 2));
     }
     return undefined;
   };
@@ -120,7 +124,7 @@ test("a sender that stays or says nothing holds the join for 5 s, and only its f
   h.pair(h.joined());
   h.last().receive({ t: "relay", link: h.request.linkId, data: "x" });
   h.key(await h.sender());
-  assert.equal(await h.answer(), undefined);
+  assert.equal(await h.answer(200), undefined);
   t.mock.timers.tick(4999);
   assert.equal(h.last().closed, false);
   t.mock.timers.tick(1);
@@ -168,7 +172,7 @@ test("a socket that drops and opens again joins anew, and an answer still being 
   h.key(await h.sender());
   const second = h.joined();
   assert.notEqual(second, first);
-  assert.equal(await h.answer(), undefined);
+  assert.equal(await h.answer(200), undefined);
   // The first pairing's time limit went with its socket.
   t.mock.timers.tick(5000);
   assert.equal(h.last().closed, false);
@@ -182,7 +186,7 @@ test("stopping sends nothing more, also while the answer is being sealed", async
   h.pair(h.joined());
   h.key(await h.sender());
   h.stop();
-  assert.equal(await h.answer(), undefined);
+  assert.equal(await h.answer(200), undefined);
   t.mock.timers.tick(600_000);
   assert.equal(h.sockets.length, 1);
 });
