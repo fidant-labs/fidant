@@ -3,6 +3,7 @@
 import type { CodeResult } from "@fidant/protocol";
 import type { BundleItem } from "@fidant/transfer/bundle";
 import type { FileOffer } from "@fidant/transfer/receive-file";
+import type { NumberCheck } from "@fidant/transfer/request-pin";
 import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
 import { share } from "../../lib/format.ts";
@@ -67,7 +68,14 @@ export const secretsAlone = ({ offer, items }: Extract<View, { s: "done" }>): nu
   offer.text ? 1 : items?.every((item) => item.kind === "text") ? items.length : 0;
 
 /** What the page says once all is in: the heading's hidden status, the bar and the notification. */
-export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): string {
+export function doneTitle(
+  t: TransferText,
+  view: Extract<View, { s: "done" }>,
+  held = false,
+): string {
+  if (holdsBack({ view, held })) {
+    return t.request.bar.held;
+  }
   if (holdsUnsaved(view)) {
     return t.receive.unsavedTitle;
   }
@@ -84,28 +92,51 @@ export const unsavedFiles = (view: View): number =>
     ? (view.items ?? []).filter((item) => item.kind === "file" && item.blob && !item.saved).length
     : 0;
 
+/** Whether the page holds back a reply: an offer, a save, a text, or a file that may not be saved. `held` is `holdFile`. */
+export const holdsBack = ({ view, held }: Pick<LinkPage, "view" | "held">): boolean =>
+  held &&
+  (view.s === "offer" ||
+    view.s === "save" ||
+    (view.s === "done" &&
+      (view.blob !== undefined || view.items?.some(({ blob, saved }) => blob && !saved) === true)));
+
+/** Whether a file of what arrived may be on the disk: in the place the person chose, or downloaded. */
+export const savedFile = (view: View): boolean =>
+  view.s === "done" &&
+  (view.items
+    ? view.items.some((item) => item.kind === "file" && (!item.blob || item.saved))
+    : !view.offer.text);
+
 export const holdsUnsaved = (view: View): boolean => unsavedFiles(view) > 0;
+
+/** Whether a file that arrived is still to save. Once it is in, no number can release what one that differed holds (`check`), while a wrong fingerprint can still be corrected. */
+export const canStillSave = (view: View, check: NumberCheck | undefined): boolean =>
+  check?.lastCheck !== "differed" && holdsUnsaved(view);
 
 /**
  * Whether closing the tab now would lose something. A request page (`request`) waits for its
  * sender too, and its link stops working once the tab goes (decisions 0121 point 6 and 0243).
  */
-export const losesOnLeave = (view: View, request: boolean): boolean =>
+export const losesOnLeave = (view: View, request: boolean, check?: NumberCheck): boolean =>
   view.s === "receiving" ||
   view.s === "save" ||
-  holdsUnsaved(view) ||
+  canStillSave(view, check) ||
   (request && (view.s === "connecting" || view.s === "check" || view.s === "offer"));
 
-/** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. `held`: Download is off (`holdFile`). */
+/** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. `held`: Receive and Download are off (`holdFile`). */
 export function barOf(t: TransferText, view: View, held = false) {
   const { bar } = t.receive;
   const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
   const words = secret ? t.secret : t.receive;
   const stayOpen = keepOpen(t);
-  const done = view.s === "done" && !holdsUnsaved(view);
+  const holds = holdsBack({ view, held });
+  const done = view.s === "done" && !holds && !holdsUnsaved(view);
   const waiting =
     view.s === "connecting" || view.s === "receiving" || (view.s === "check" && view.said === true);
   const [main, sub] = ((): [string, string | undefined] => {
+    if (holds) {
+      return [t.request.bar.held, undefined];
+    }
     switch (view.s) {
       case "connecting":
         return [view.waiting ? bar.waiting : bar.connecting, stayOpen];
@@ -122,7 +153,7 @@ export function barOf(t: TransferText, view: View, held = false) {
       case "done":
         return [
           doneTitle(t, view),
-          !held && holdsUnsaved(view) ? bar.unsaved(unsavedFiles(view)) : bar.checked,
+          holdsUnsaved(view) ? bar.unsaved(unsavedFiles(view)) : bar.checked,
         ];
       case "declined":
         return [t.receive.sent.declinedTitle, undefined];
@@ -131,8 +162,13 @@ export function barOf(t: TransferText, view: View, held = false) {
         return [bar.stopped, undefined];
     }
   })();
-  const progress =
-    view.s === "done" ? 1 : view.s === "receiving" ? share(view.bytes, view.offer.size) : 0;
+  const progress = holds
+    ? 0
+    : view.s === "done"
+      ? 1
+      : view.s === "receiving"
+        ? share(view.bytes, view.offer.size)
+        : 0;
   return { main, sub, done, waiting, progress };
 }
 

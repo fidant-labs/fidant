@@ -56,6 +56,7 @@ import { type ActivityLogs, nextSendLogs } from "../../lib/send-activity.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
+import { countText } from "./count-text.ts";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
@@ -831,10 +832,8 @@ export function SendPage({
   }, [cue, added]);
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
-  const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
-  const barText = unfinished
-    ? `${sendingText}. ${keepOpen(t)}.`
-    : `${t.send.allDone}. ${t.send.closeTab}.`;
+  const barText = (count: string) =>
+    unfinished ? `${count}. ${keepOpen(t)}.` : `${t.send.allDone}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
   const about = (secrets.length === 0 && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
@@ -1050,7 +1049,9 @@ export function SendPage({
             off={!file || full}
             problem={recipientHint}
           />
-          {(unfinished || allDone) && <SmallWindowStatus>{barText}</SmallWindowStatus>}
+          {(unfinished || allDone) && (
+            <SmallWindowStatus>{barText(countText(t, sender.recipients))}</SmallWindowStatus>
+          )}
           <RecipientList
             recipients={sender.recipients}
             logs={logs}
@@ -1089,7 +1090,8 @@ export function SendPage({
         {cue?.kind === "cleared" && t.send.cleared}
       </p>
       <p class="sr-only" role="status">
-        {(unfinished || allDone) && barText}
+        {/* Without the links that may have arrived (countText): each card says that aloud at the same moment. */}
+        {(unfinished || allDone) && barText(t.send.sendingBar(delivered, sender.recipients.length))}
       </p>
       <p class="sr-only" role="status">
         {post && !forChat && t.send.chat.closed}
@@ -1106,7 +1108,7 @@ export function SendPage({
         <SendBarRow
           status={status}
           stepText={stepText}
-          sendingText={sendingText}
+          sendingText={countText(t, sender.recipients)}
           notifyMe={notifyMe}
           onNewSend={onNewSend}
         />

@@ -15,6 +15,15 @@ test("formWhy names the first thing that keeps the form from going", () => {
   const file: Field = { kind: "file", label: "Contract" };
   assert.equal(formWhy([]), "needField");
   assert.equal(formWhy([{ kind: "text", label: "" }]), "needLabel");
+  // A label that is there but can't be sent isn't a missing one.
+  assert.equal(formWhy([{ kind: "text", label: "a\u202eb" }]), "badLabel");
+  assert.equal(
+    formWhy([
+      { kind: "text", label: "a   b" },
+      { kind: "text", label: "" },
+    ]),
+    "needLabel",
+  );
   assert.equal(formWhy([choice([])]), "noOptions");
   assert.equal(formWhy([choice(["S", ""])]), "needOption");
   assert.equal(formWhy([choice(["S", "M   L"])]), "badOption");

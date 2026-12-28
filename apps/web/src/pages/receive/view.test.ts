@@ -4,9 +4,12 @@ import { transfer as en } from "../../i18n/site-transfer-en.ts";
 import { transfer as sv } from "../../i18n/site-transfer-sv.ts";
 import {
   barOf,
+  canStillSave,
   type DoneItem,
   doneTitle,
+  holdsBack,
   losesOnLeave,
+  savedFile,
   secretsAlone,
   unreadableView,
   unsavedFiles,
@@ -92,6 +95,37 @@ test("the page says that files aren't saved until each one it holds is downloade
   assert.equal(unsavedFiles({ s: "connecting" }), 0);
 });
 
+test("the page never says that a held answer is ready or here", () => {
+  const blob = new Blob();
+  const file = { ...item("file"), blob };
+  const answers = done(false, [{ ...item("text", "Size"), blob }]);
+  const saved = done(false, [{ ...file, saved: true }]);
+  const onDisk = done(false, [item("file"), item("file")]);
+  const held = [
+    { s: "offer", offer: answers.offer },
+    { s: "save", offer: answers.offer },
+    answers,
+    done(false, [file]),
+    { ...done(false), blob },
+  ] as const;
+  for (const view of held) {
+    assert.equal(holdsBack({ view, held: true }), true, view.s);
+    assert.equal(holdsBack({ view, held: false }), false, view.s);
+    const { main, sub, done } = barOf(en, view, true);
+    assert.deepEqual([main, sub, done], ["The reply is held", undefined, false], view.s);
+    assert.equal(barOf(sv, view, true).main, "Svaret hålls kvar");
+  }
+  assert.equal(doneTitle(en, answers, true), "The reply is held");
+  // A file that is on the disk already can't be held.
+  for (const view of [saved, onDisk, done(false)]) {
+    assert.equal(holdsBack({ view, held: true }), false);
+    assert.equal(doneTitle(en, view, true), "Download complete");
+    assert.equal(savedFile(view), true);
+  }
+  assert.equal(savedFile(answers), false);
+  assert.equal(savedFile(done(false, [file])), false);
+});
+
 test("closing the tab asks while a file is held, and on a request while its link waits", () => {
   const blob = new Blob();
   const held = done(false, [{ ...item("file"), blob }]);
@@ -112,4 +146,19 @@ test("closing the tab asks while a file is held, and on a request while its link
     assert.equal(losesOnLeave(view, false), link, view.s);
     assert.equal(losesOnLeave(view, true), request, view.s);
   }
+});
+
+test("a held answer that can't be released has nothing left to save", () => {
+  const held = done(false, [{ ...item("file"), blob: new Blob() }]);
+  const check = { key: "A", number: undefined, said: undefined, later: false };
+  const differed = { ...check, lastCheck: "differed" } as const;
+  assert.equal(canStillSave(held, differed), false);
+  assert.equal(losesOnLeave(held, true, differed), false);
+  // A wrong fingerprint holds it too, with or without a number, and can be corrected.
+  for (const other of [undefined, check, { ...check, lastCheck: "cut" }] as const) {
+    assert.equal(canStillSave(held, other), true);
+    assert.equal(losesOnLeave(held, true, other), true);
+  }
+  // While it arrives, the number can still match.
+  assert.equal(losesOnLeave({ s: "receiving", offer: held.offer, bytes: 0 }, true, differed), true);
 });

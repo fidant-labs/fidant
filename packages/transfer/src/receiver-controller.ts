@@ -302,7 +302,7 @@ import {
   turnRefused,
   waitsForRelay,
 } from "./receive-guards.ts";
-import { deriveRequestSecret, parseJobKey } from "./request.ts";
+import { answerOf, deriveRequestSecret, parseJobKey } from "./request.ts";
 import { takesSender } from "./request-pin.ts";
 import {
   connectSignaling,
@@ -1595,7 +1595,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
-            const answer = `${encodeBase64url(result.sha256)} ${name}`;
+            const answer = answerOf(result.sha256, name);
             if (group && senderKey !== undefined && group.listed.get(senderKey) === answer) {
               hooks.repeated?.();
             } else {

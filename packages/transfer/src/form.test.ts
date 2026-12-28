@@ -15,6 +15,7 @@ import {
   singleField,
   type Template,
   templateFragment,
+  trimFields,
   UnknownFieldKindError,
 } from "./form.ts";
 import { FORM_PADDED_BYTES, MAX_FROM_LENGTH, padJson } from "./frames.ts";
@@ -382,6 +383,14 @@ test("a template round-trips through its fragment", () => {
   }
 });
 
+test("templateFragment leaves no mark that a shell could act on, and a link that has them still reads", () => {
+  const fields: Field[] = [{ kind: "text", label: "Wow! It's (really) 5*, $1 `x`" }];
+  const fragment = templateFragment({ fields, group: false });
+  assert.match(fragment, /^#t=[\w.%-]+$/);
+  assert.deepEqual(parseTemplate(fragment), { fields, group: false });
+  assert.deepEqual(parseTemplate(hash({ v: 1, fields })), { fields, group: false });
+});
+
 test("templateFragment writes options only for a choice, and multi and group only when true", () => {
   const json = (fields: Field[], group = false) =>
     JSON.parse(decodeURIComponent(templateFragment({ fields, group }).slice(3))) as unknown;
@@ -535,5 +544,18 @@ test("parseTemplate ignores keys it doesn't know", () => {
         { kind: "choice", label: "b", multi: false, options: ["x"] },
       ],
     },
+  );
+});
+
+test("trimFields trims labels and options, and changes nothing else", () => {
+  assert.deepEqual(
+    trimFields([
+      { kind: "file", label: " ID " },
+      { kind: "choice", label: "Size ", multi: true, options: [" S", "M", "M "] },
+    ]),
+    [
+      { kind: "file", label: "ID" },
+      { kind: "choice", label: "Size", multi: true, options: ["S", "M", "M"] },
+    ],
   );
 });
