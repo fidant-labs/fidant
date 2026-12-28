@@ -64,6 +64,11 @@ import { parseSize } from "./send-words.ts";
 import { fromProblem, nameProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
+// Whoever reads the output can go away: without this, the next write ends the CLI in the middle of a transfer.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", () => {});
+}
+
 /** --wait's default in minutes; submitting to a request waits less, since its page is already open. */
 const WAIT_MINUTES = "10";
 const SUBMIT_WAIT_MINUTES = "2";
