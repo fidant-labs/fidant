@@ -10,6 +10,7 @@ import {
   createRecipientPeer,
   createSenderPeer,
   errorName,
+  MAX_SKIPPED_SIGNALS,
   PAIR_SETTLE_MS,
   type PeerCloseReason,
   PeerError,
@@ -770,6 +771,56 @@ test("the recipient closes on a signal that does not open, even after its answer
   resetFake(RECIPIENT_FP);
   const h = await harness("r");
   await h.relay({ kind: "offer", sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`), check: true });
+  await h.peer.handleRelay("not a sealed signal");
+  assert.equal(h.closes[0]?.reason, "bad-signal");
+});
+
+test("a sender whose first signal doesn't open closes as unreadable, before it says anything of itself", async () => {
+  resetFake(SENDER_FP);
+  const h = await harness("s", false, [], true, false);
+  await h.relayFrom("B".repeat(22), versionMarker(FRAME_VERSION));
+  assert.equal(h.closes[0]?.reason, "unreadable");
+  assert.equal(FakePeerConnection.last?.localDescription ?? null, null);
+});
+
+test("a recipient skips what an earlier attempt's sender still had on its way, and answers the offer after it", async () => {
+  resetFake(RECIPIENT_FP);
+  const h = await harness("r", undefined, [], true, false);
+  const offer = { kind: "offer", sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`), check: false };
+  assert.equal(h.peer.unread, false);
+  await h.relayFrom("B".repeat(22), offer);
+  await h.relayFrom("B".repeat(22), { kind: "ice", candidate: null });
+  assert.equal(h.peer.unread, true);
+  assert.equal(h.peer.answered, false, "the earlier offer is never answered");
+  await h.relay(versionMarker(FRAME_VERSION));
+  assert.equal(h.peer.unread, false);
+  await h.relay(offer);
+  assert.equal(h.peer.answered, true);
+  assert.deepEqual(h.closes, []);
+});
+
+test("a recipient refuses an offer whose version marker didn't open, and any signal that doesn't open after one that did", async () => {
+  for (const marked of [false, true]) {
+    resetFake(RECIPIENT_FP);
+    const h = await harness("r", undefined, [], true, marked);
+    await h.peer.handleRelay("not a sealed signal");
+    await h.relay({
+      kind: "offer",
+      sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`),
+      check: false,
+    });
+    assert.equal(h.closes[0]?.reason, "bad-signal");
+    assert.equal(h.peer.answered, false);
+  }
+});
+
+test("a recipient skips a bounded number of signals that don't open", async () => {
+  resetFake(RECIPIENT_FP);
+  const h = await harness("r", undefined, [], true, false);
+  for (let i = 0; i < MAX_SKIPPED_SIGNALS; i++) {
+    await h.peer.handleRelay("not a sealed signal");
+  }
+  assert.equal(h.closes.length, 0);
   await h.peer.handleRelay("not a sealed signal");
   assert.equal(h.closes[0]?.reason, "bad-signal");
 });
@@ -2591,32 +2642,46 @@ test("no deadline outlives close() or a failure", async (t) => {
 });
 
 test("only a sender told of closed links hears the closed marker, and anyone else drops it", async () => {
-  let told = 0;
-  const onLinkClosed = () => {
-    told += 1;
-  };
+  const told: string[] = [];
+  const onLinkClosed = (answer: string) => told.push(answer);
   resetFake(SENDER_FP);
   const sender = await harness("s", undefined, [], true, false, { onLinkClosed });
   // Sealed for another attempt, it proves nothing.
-  await sender.relayFrom("B".repeat(22), closedMarker());
-  assert.equal(told, 0);
+  await sender.relayFrom("B".repeat(22), closedMarker("mark"));
+  assert.deepEqual(told, []);
 
   resetFake(SENDER_FP);
   const closed = await harness("s", undefined, [], true, false, { onLinkClosed });
-  await closed.relay(closedMarker());
-  assert.equal(told, 1);
+  await closed.relay(closedMarker("mark"));
+  assert.deepEqual(told, ["mark"]);
+
+  // A page from before decision 0236 names nothing.
+  resetFake(SENDER_FP);
+  const older = await harness("s", undefined, [], true, false, {
+    onLinkClosed: (answer) => assert.equal(answer, ""),
+  });
+  await older.relay({
+    kind: "ice",
+    candidate: {
+      candidate: "",
+      sdpMid: null,
+      sdpMLineIndex: null,
+      usernameFragment: "fidant-closed",
+    },
+  });
+  assert.deepEqual(older.closes, []);
 
   // A sender from before the marker, or of a send link, goes on as if nothing came.
   resetFake(SENDER_FP);
   const other = await harness("s");
-  await other.relay(closedMarker());
+  await other.relay(closedMarker("mark"));
   await other.relay(await recipientCommit());
   assert.deepEqual(await kinds(other, 1), ["offer"]);
   assert.deepEqual(other.closes, []);
 
   resetFake(RECIPIENT_FP);
   const recipient = await harness("r", undefined, [], true, true, { onLinkClosed });
-  await recipient.relay(closedMarker());
-  assert.equal(told, 1);
+  await recipient.relay(closedMarker("mark"));
+  assert.deepEqual(told, ["mark"]);
   assert.deepEqual(recipient.closes, []);
 });

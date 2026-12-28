@@ -8,10 +8,11 @@
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
-  CHECK_DIFFERS,
+  arrivalNote,
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  checkNote,
   FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
@@ -74,14 +75,36 @@ export type What = "file" | "secret" | "transfer";
 const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
-  [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
-  [CHECK_DIFFERS]: "the safety numbers didn't match, so nothing was sent",
+  [TOO_SMALL_FOR_TEXT]:
+    "the secret wasn't sent this time: its length would have shown on this connection",
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
-  [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
+  [CHECK_EXPIRED]: "the safety number wasn't confirmed in time",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
   [FILE_LOST]: "a file can't be read any more, so this link no longer works",
 });
+/** Under a recipient whose safety number differed, until one matches (decision 0242). */
+const MISMATCHED = [
+  "The safety number was marked as different.",
+  "A digit may have been misheard, or someone may have been in between.",
+];
+/** The same once a check's connection ended first: an ordinary drop looks alike, so no warning. */
+const CUT_OFF = "An earlier connection ended before the safety number was confirmed.";
+
+/** What outlasts a recipient's later tries, under their row and in the summary: a warning, then one plain line. */
+export function noteLines(recipient: Recipient, style: Style): string[] {
+  const check = checkNote(recipient);
+  const arrival = arrivalNote(recipient);
+  return [
+    ...(check === "differed" ? MISMATCHED.map(style.red) : check === "cut" ? [CUT_OFF] : []),
+    ...(arrival
+      ? [
+          `${arrival === "now" ? "What you sent" : "An earlier try"} may have arrived. Ask ${printable(recipient.name)} before you send it again.`,
+        ]
+      : []),
+  ];
+}
+
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
  * to upgrade this CLI (install.ts's upgradeHow).
@@ -105,6 +128,11 @@ export function recipientStatus(
       if (recipient.ask !== undefined) {
         return style.red("no direct route");
       }
+      // It may have arrived, which the line under the row says, so nothing may be wrong: not in red.
+      if (recipient.error === INTERRUPTED && arrivalNote(recipient)) {
+        const atEnd = arrivalNote(recipient) === "now" ? " at the end" : "";
+        return style.dim(`interrupted${atEnd}; the link still works`);
+      }
       // A drop or a failed check puts the recipient back to waiting with the
       // reason in `error`; the link still works, so say both.
       if (recipient.error && words[recipient.error]) {
@@ -117,6 +145,9 @@ export function recipientStatus(
             : "no direct route, and our relay isn't available",
         );
       }
+      if (recipient.badLink) {
+        return style.red("part of the link they used is wrong; send it again");
+      }
       if (recipient.noConnect) {
         return style.red("couldn't connect; waiting for them to try again");
       }
@@ -124,7 +155,9 @@ export function recipientStatus(
       if (recipient.relay) {
         return style.dim("no direct route; waiting for them to connect through the relay");
       }
-      return style.dim("waiting for them to open the link");
+      return style.dim(
+        `waiting for them to open the link${checkNote(recipient) || arrivalNote(recipient) ? " again" : ""}`,
+      );
     case "connecting":
       // An attempt with the relay's servers exists only after a stall granted it.
       if (recipient.turn) {
@@ -283,6 +316,7 @@ export function render(input: ViewInput): string[] {
           style,
         ),
       );
+      lines.push(...noteLines(recipient, style).map((line) => `      ${line}`));
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
         lines.push(`      ${style.dim(`This link holds the key to the ${what}. v hides it.`)}`);
@@ -295,7 +329,10 @@ export function render(input: ViewInput): string[] {
     );
     const done = recipients.filter((r) => r.status === "delivered").length;
     lines.push("");
-    lines.push(`  ${done} of ${recipients.length} delivered`);
+    const maybe = recipients.filter(arrivalNote).length;
+    lines.push(
+      `  ${done} of ${recipients.length} delivered${maybe ? `, ${maybe} may have arrived` : ""}`,
+    );
     lines.push("");
     const allow = recipients.some((r) => r.ask !== undefined) ? " · r allow relay" : "";
     const share = input.share ? " · s share" : "";

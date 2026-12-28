@@ -745,7 +745,9 @@ test("a wait that runs out on a taken link says that the file may have arrived o
     t.mock.timers.tick(WAIT_MS - 1000);
     run.f.receive({ t: "error", code: "already-hosted" });
     t.mock.timers.tick(1000);
-    assert.deepEqual(await settledYet(run.results), [{ name: "", outcome, straight: false }]);
+    assert.deepEqual(await settledYet(run.results), [
+      { name: "", outcome, straight: false, ...(credit && { earlier: true }) },
+    ]);
   }
 });
 

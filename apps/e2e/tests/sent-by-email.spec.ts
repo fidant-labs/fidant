@@ -273,9 +273,9 @@ test.describe("emailed links", () => {
     await expect(
       row.getByText(`The link emailed to ${maskAddress(to)} stopped working`),
     ).toBeVisible();
-    // Nothing is held for it either: no link's row, empty or not, and no hidden button.
+    // Nothing is held for it either: no link's row, empty or not, and no hidden button. A status that waits for its text takes no room.
     await expect(row.locator("output")).toHaveCount(0);
-    await expect(row.locator("p").filter({ hasNotText: /\S/ })).toHaveCount(0);
+    await expect(row.locator("p:not([role=status])").filter({ hasNotText: /\S/ })).toHaveCount(0);
     await expect(row.locator("button[aria-label*='link for']")).toHaveCount(0);
     await expect(sender.getByRole("button", { name: `Copy link for ${plainName}` })).toBeVisible();
   });

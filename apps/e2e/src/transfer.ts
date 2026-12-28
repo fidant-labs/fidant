@@ -239,6 +239,14 @@ export async function addRecipient(
   return link;
 }
 
+/** `link` with one letter of its secret wrong, watched as a key too. */
+export function mistyped(leaks: Leaks, link: string): string {
+  const at = link.indexOf("#") + 10;
+  const wrong = `${link.slice(0, at)}${link[at] === "A" ? "B" : "A"}${link.slice(at + 1)}`;
+  leaks.watchKey("mistyped link secret", new URL(wrong).hash.slice(1));
+  return wrong;
+}
+
 /** Opens a link as `actor`, checks the offer, downloads, and returns the bytes of the automatic download. */
 export async function receive(
   demo: Demo,
@@ -317,6 +325,14 @@ export const NUMBER = /^\d{3} \d{3}$/;
 /** The sender's dialog that asks about the safety number for `name`. */
 export const checkDialog = (sender: Page, name: string) =>
   sender.getByRole("dialog", { name: `Safety number for ${name}` });
+
+/** On a card from when a safety number differed until one matches, and in the dialog that asks about the next one (decision 0242). */
+export const MISMATCHED =
+  "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.";
+/** In its place when the connection ended before the number was confirmed. */
+export const CUT_OFF = "An earlier connection ended before the safety number was confirmed.";
+export const MISMATCHED_BEFORE =
+  "The number was marked as different before. Someone may be in between, so check every digit.";
 
 /** The safety number in the sender's dialog for `name`, once it shows. */
 export async function senderNumber(sender: Page, name: string): Promise<string> {

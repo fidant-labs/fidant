@@ -18,7 +18,7 @@ import { ARM_MS } from "./check-prompt.ts";
 import { fileType } from "./file-type.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
-import { ansi, plain, recipientStatus, render, type What } from "./menu-view.ts";
+import { ansi, noteLines, plain, recipientStatus, render, type What } from "./menu-view.ts";
 import { errorReason, printable } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
 import {
@@ -168,6 +168,12 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   const asked = new Map<string, string>();
   /** Each link's safety number while its row is checking, and whether the sender said y. */
   const numbers = new Map<string, { number: string; said: boolean; at: number }>();
+  /** The notices that asked for y, n or r, the latest last, and whether each one's link still takes that key. */
+  let questions: { notice: string; stands: () => boolean }[] = [];
+  const askFor = (notice: string, stands: () => boolean) => {
+    questions.push({ notice, stands });
+    menu = { ...menu, notice };
+  };
   /** Why the menu ended early, written to stderr once the terminal is restored. */
   let failure: string | undefined;
   let finish: (code: number) => void = () => {};
@@ -249,10 +255,14 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       onCheckNumber(linkId, number) {
         numbers.set(linkId, { number, said: false, at: Date.now() });
         const recipient = senderState && findRecipient(senderState, linkId);
-        menu = {
-          ...menu,
-          notice: `${recipient?.name ?? "A recipient"}'s safety number is on their row. Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.`,
-        };
+        const before =
+          recipient?.lastCheck === "differed"
+            ? " The number was marked as different before. Someone may be in between, so check every digit."
+            : "";
+        askFor(
+          `${recipient?.name ?? "A recipient"}'s safety number is on their row.${before} Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.`,
+          () => numbers.get(linkId)?.number === number && !numbers.get(linkId)?.said,
+        );
         if (!restored) {
           stdout.write("\x07");
         }
@@ -268,6 +278,14 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
           }
         }
         noticeAsks(state);
+        // A question that no longer stands gives its place to the latest one that does.
+        const asking = questions.some((question) => question.notice === menu.notice);
+        questions = questions.filter((question) => question.stands());
+        if (asking) {
+          const { notice: _, ...rest } = menu;
+          const next = questions.at(-1);
+          menu = next ? { ...rest, notice: next.notice } : rest;
+        }
         if (allDelivered(state)) {
           menu = { ...menu, notice: `Every recipient has the ${what}. a adds another, q quits.` };
         }
@@ -282,10 +300,11 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         asked.delete(recipient.linkId);
       } else if (asked.get(recipient.linkId) !== recipient.ask) {
         asked.set(recipient.linkId, recipient.ask);
-        menu = {
-          ...menu,
-          notice: `${recipient.name}'s link couldn't connect directly. Select it and press r to allow our relay.`,
-        };
+        askFor(
+          `${recipient.name}'s link couldn't connect directly. Select it and press r to allow our relay.`,
+          () =>
+            !!senderState && findRecipient(senderState, recipient.linkId)?.ask === recipient.ask,
+        );
         if (!restored) {
           stdout.write("\x07");
         }
@@ -589,7 +608,13 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       // A summary that stays in the scrollback: names and outcomes, never links.
       for (const recipient of senderState?.recipients ?? []) {
         stdout.write(
-          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n`,
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n${noteLines(
+            // The close above cuts off a try that waits only for its receipt.
+            recipient.endSent ? { ...recipient, unconfirmed: true } : recipient,
+            plain,
+          )
+            .map((line) => `  ${line}\n`)
+            .join("")}`,
         );
       }
       await closing;

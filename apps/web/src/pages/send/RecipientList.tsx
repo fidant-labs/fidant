@@ -15,10 +15,12 @@
 
 import { maskAddress } from "@fidant/protocol";
 import {
+  arrivalNote,
   CHECK_ATTEMPTS,
   CHECK_DIFFERS,
   CHECK_EXPIRED,
   CHECK_LIMIT,
+  checkNote,
   emailBound,
   FILE_LOST,
   INTERRUPTED,
@@ -30,7 +32,7 @@ import {
   wentStraight,
 } from "@fidant/transfer/sender-state";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
 import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
@@ -181,6 +183,7 @@ export function RecipientList({
           name: r.name,
           number: checks[r.linkId]?.number ?? "",
           later: checks[r.linkId]?.later,
+          mismatched: r.lastCheck === "differed",
         }))}
         onAnswer={onCheck}
         onLater={(linkId) => onLater(linkId, true)}
@@ -246,18 +249,28 @@ function RecipientRow({
   // Bytes of the bundle the files go in, its header and any text included (0111): never shown past the files.
   const bytesSent = Math.min(recipient.bytesSent, fileSize);
   const { t, lang } = useI18n();
+  const warningId = useId();
   const { note, copy } = useCopyNote();
 
   const open = openLink(recipient);
   const asked = ask !== undefined;
   const passable = passableLink(recipient);
+  const checked = checkNote(recipient);
+  const arrival = arrivalNote(recipient);
   const lost = open && unbound;
   // While its email goes out, or its transfer outlives the link, the link's row and buttons hold their space, hidden.
   const placed = passable || !(recipient.locked || asked || lost);
   const shareable = open && passable;
-  const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
+  const checkFailed = error === CHECK_EXPIRED || error === CHECK_LIMIT;
+  // It may have arrived, so nothing may be wrong: not in red.
+  const maybe = arrival !== undefined && error === INTERRUPTED;
   const failed =
-    !asked && (status === "failed" || noRelay || noConnect || checkFailed || error === INTERRUPTED);
+    !asked &&
+    (status === "failed" ||
+      noRelay ||
+      noConnect ||
+      checkFailed ||
+      (error === INTERRUPTED && !maybe));
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
   // Keyed to the link, so a link swapped in after a refused email starts unposted.
   const [posting, setPosting] = useState<{
@@ -292,11 +305,16 @@ function RecipientRow({
         : heldNote.current === "over"
           ? t.send.post.over
           : "";
+  // Either line says that the link was open once.
+  const again = checked !== undefined || arrival !== undefined;
+  const waitingLine = channel
+    ? t.send.chat.waiting(channel, again)
+    : t.send.status.waiting(name, again);
   const chatStatus = !channel
     ? undefined
     : status === "waiting"
       ? postState === "posted"
-        ? t.send.chat.waiting(channel)
+        ? waitingLine
         : t.send.chat.unposted
       : status === "connecting" || status === "checking" || status === "offered"
         ? postState === "posted"
@@ -313,7 +331,10 @@ function RecipientRow({
   ) : status === "checking" && check?.said ? (
     t.send.check.waiting
   ) : (
-    (chatStatus ?? t.send.status[status === "checking" ? "offered" : status](name, channel))
+    (chatStatus ??
+    (status === "waiting"
+      ? waitingLine
+      : t.send.status[status === "checking" ? "offered" : status](name, channel)))
   );
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The post button goes once it has answered, so the note takes its focus.
@@ -402,7 +423,7 @@ function RecipientRow({
           status={status}
           check={recipient.check === true}
           sent={share(bytesSent, fileSize)}
-          stopped={stoppedAt(status, error)}
+          stopped={maybe ? undefined : stoppedAt(status, error)}
           names={{
             receiving: (
               <>
@@ -415,11 +436,36 @@ function RecipientRow({
             ),
           }}
         />
+        {/* Always there, and apart from the status, so no join takes it away. */}
+        <p
+          id={warningId}
+          class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] empty:sr-only ${checked === "differed" ? "text-destructive" : ""}`}
+          role="status"
+        >
+          {checked === "differed" ? (
+            <>
+              <Icon name="alert" />
+              <span>{t.send.check.mismatched}</span>
+            </>
+          ) : (
+            checked && t.send.check.cut
+          )}
+        </p>
+        <p class="mt-2 mb-0 text-[0.9rem] wrap-anywhere empty:sr-only" role="status">
+          {arrival &&
+            t.send.status[arrival === "now" ? "unconfirmed" : "earlier"](
+              name,
+              channel,
+              postState === "posted",
+            )}
+        </p>
         <p
           ref={statusRef}
           data-status={linkId}
+          // Set while the dialog keeps the card inert, the warning may go unheard: the line that takes focus says it too.
+          aria-describedby={checked && warningId}
           tabIndex={-1}
-          data-waiting={channel ? t.send.chat.waiting(channel) : t.send.status.waiting(name)}
+          data-waiting={waitingLine}
           class={`mt-2 mb-0 text-[0.9rem] wrap-anywhere outline-none ${HOLDS_WAITING} ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
           aria-live="polite"
           aria-atomic="true"
@@ -438,17 +484,25 @@ function RecipientRow({
                 : noRelay
                   ? t.send.noRelay(name, channel)
                   : noConnect
-                    ? t.send.noConnect(name, channel)
+                    ? recipient.badLink
+                      ? t.send.badLink(name, channel)
+                      : t.send.noConnect(name, channel)
                     : error === INTERRUPTED
-                      ? t.send.status.interrupted(name, channel)
+                      ? maybe
+                        ? t.send.status.interruptedMaybe(arrival === "now", name, channel)
+                        : t.send.status.interrupted(name, channel)
                       : error === TOO_SMALL_FOR_TEXT
                         ? t.secret.unsendable(name, channel)
                         : error === CHECK_DIFFERS
-                          ? t.send.check.differed
+                          ? t.send.check.differed(arrival !== undefined)
                           : error === CHECK_EXPIRED
                             ? t.send.check.expired
                             : error === CHECK_LIMIT
-                              ? t.send.check.limit(CHECK_ATTEMPTS, channel)
+                              ? t.send.check.limit(
+                                  CHECK_ATTEMPTS,
+                                  channel,
+                                  recipient.lastCheck === "differed",
+                                )
                               : error === SENDER_OUTDATED
                                 ? t.send.status.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED

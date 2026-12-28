@@ -151,6 +151,8 @@ export type ReceiveFileOptions = {
    * numbers match. Nothing about the file arrives before both sides said so.
    */
   confirm?: Promise<boolean>;
+  /** Both sides said the numbers match; the sender's META comes next. */
+  onChecked?(): void;
   /**
    * A request's form: sent as FORM after the check, on every attempt, before
    * the sender's META (docs/decisions/0107-request-forms.md).
@@ -317,6 +319,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       if (differs) {
         return { type: "check-differs", by: differs };
       }
+      options.onChecked?.();
     }
 
     if (options.fields) {

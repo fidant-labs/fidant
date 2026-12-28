@@ -116,7 +116,7 @@ import { FRAME_VERSION } from "./frames.ts";
 import { type Direction, openSignal, sealSignal } from "./keys.ts";
 import {
   CHANNEL_LABEL,
-  isClosedMarker,
+  closedAnswer,
   markedVersion,
   parseSignalPayload,
   relayLine,
@@ -150,6 +150,9 @@ export const SLOW_DIRECT_MS = 10_000;
 /** How long a dropped connection gets to come back, from the first rejoined of the drop, or from a recipient's straight "failed" (0039). */
 export const RECOVERY_TIMEOUT_MS = 30_000;
 
+/** How many signals a recipient skips before one opens: more than an earlier attempt's sender has on its way, candidates included. */
+export const MAX_SKIPPED_SIGNALS = 100;
+
 export type PeerCloseReason =
   /** The data channel closed (the other side went away or closed it). */
   | "channel-closed"
@@ -157,6 +160,8 @@ export type PeerCloseReason =
   | "connection-failed"
   /** The connection closed. */
   | "connection-closed"
+  /** Sender only: the recipient's first signal didn't open, because its link has another key or our server changed the signal. */
+  | "unreadable"
   /** A relayed signal failed to open, had the wrong shape, or came out of order. */
   | "bad-signal"
   /** Could not seal or send our own offer or answer. */
@@ -261,8 +266,9 @@ export type PeerOptions = {
   /**
    * Sender only: the other side said that its group link takes no more submissions (peer-signal.ts).
    * Without it that signal is dropped, as any candidate for another ICE username fragment.
+   * `answer` names what it has from this sender (`answerMark`), or is "".
    */
-  onLinkClosed?(): void;
+  onLinkClosed?(answer: string): void;
   /**
    * Sender only: the connection went "disconnected" after the channel opened.
    * Called once per such state change; the recipient's onStalled starts the recovery.
@@ -291,10 +297,15 @@ export type PeerOptions = {
 export type Peer = {
   /**
    * Handles the `data` of a relay message for this link. Never rejects: a bad
-   * signal closes the peer with "bad-signal", except that a sender that has accepted
-   * the answer ignores a signal that does not open or parse. Calls are processed in order.
+   * signal closes the peer with "bad-signal", or a sender with "unreadable" when it is the
+   * first and doesn't open. A recipient skips up to MAX_SKIPPED_SIGNALS that don't open until
+   * one does: the server doesn't say which attempt a signal is for, so the sender's last ones
+   * for an earlier attempt can come first. A sender that has accepted the answer ignores a
+   * signal that does not open or parse. Calls are processed in order.
    */
   handleRelay(data: string): Promise<void>;
+  /** Recipient only: signals came, and none has opened. */
+  readonly unread: boolean;
   /** Recipient only: the answer went out, so this connection's safety number is fixed. */
   readonly answered: boolean;
   /** Whether the connection is up, DTLS included, whatever its channel says. */
@@ -503,6 +514,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** The other side's fingerprint in the safety number; a restart must carry the same one. */
   let theirFingerprint: string | undefined;
   let answered = false;
+  /** A signal from the other side has opened. */
+  let sameKey = false;
+  /** Signals that came before that and didn't open. */
+  let skipped = 0;
   // Relays run one at a time and an answer that isn't accepted closes the
   // peer, so this one flag both refuses a second answer and lets late relays
   // through (handleRelay).
@@ -771,6 +786,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
 
   /** Once our own signals are out, throws if the other page runs another frame version. */
   async function checkVersion(): Promise<void> {
+    if (skipped > 0 && theirVersion === undefined) {
+      throw new PeerError("bad-signal", "the version marker did not open");
+    }
     const theirs = theirVersion ?? UNMARKED_VERSION;
     if (theirs === FRAME_VERSION) {
       return;
@@ -922,8 +940,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         return;
       }
       case "ice": {
-        if (side === "s" && options.onLinkClosed && isClosedMarker(payload)) {
-          options.onLinkClosed();
+        const answer = closedAnswer(payload);
+        if (side === "s" && options.onLinkClosed && answer !== undefined) {
+          options.onLinkClosed(answer);
           return;
         }
         const version = markedVersion(payload);
@@ -1238,7 +1257,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         let payload: SignalPayload | undefined;
         try {
-          payload = parseSignalPayload(await openSignal(signalKey, linkId, attempt, other, data));
+          const signal = await openSignal(signalKey, linkId, attempt, other, data);
+          sameKey = true;
+          payload = parseSignalPayload(signal);
         } catch {
           payload = undefined;
         }
@@ -1249,7 +1270,14 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           if (side === "s" && answerAccepted) {
             return;
           }
-          fail("bad-signal", "signal did not open or had the wrong shape");
+          if (side === "r" && !sameKey && skipped < MAX_SKIPPED_SIGNALS) {
+            skipped++;
+            return;
+          }
+          fail(
+            side === "s" && !sameKey ? "unreadable" : "bad-signal",
+            "signal did not open or had the wrong shape",
+          );
           return;
         }
         try {
@@ -1262,6 +1290,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     },
     get answered() {
       return answered;
+    },
+    get unread() {
+      return skipped > 0 && !sameKey;
     },
     get connected() {
       return pc?.connectionState === "connected";

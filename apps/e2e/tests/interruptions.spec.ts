@@ -20,6 +20,7 @@ import {
   fakeSavePicker,
   focusSettled,
   test as harness,
+  loseReceipt,
   makeName,
   openTraces,
   recipientRow,
@@ -331,7 +332,9 @@ test("a link opened while the sender's page is paused works on Try again once th
   const tryAgain = recipient.getByRole("button", { name: "Try again" });
   await expect(inactive).toBeVisible();
   await expect(
-    recipient.getByText("Ask the sender to go back to Fidant, then try again."),
+    recipient.getByText(
+      "Ask the sender to check that the link is still there and keep Fidant open on the screen, then try again. If the link is gone, ask for a new one.",
+    ),
   ).toBeVisible();
   const refusals = async () =>
     (await messages(observed, "recipient", "refused", "frame-received")).length;
@@ -435,7 +438,9 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   await cut();
   await expect(erik.getByText("The connection to the sender was lost")).toBeVisible();
   await expect(
-    erik.getByText("Try again. The download continues where it stopped if it can."),
+    erik.getByText(
+      "Try again. If the link still works, the download can continue where it stopped.",
+    ),
   ).toBeVisible();
 
   // Mid-download, the sender's page closes. Its pagehide closes the peers, so the drop arrives
@@ -443,7 +448,99 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   const bo = await join("Bo", true);
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
-  await expect(bo.getByText("continues where it stopped if it can. Ask the sender")).toBeVisible();
+  await expect(
+    bo.getByText(
+      "The download may be incomplete. Ask the sender to check that the link is still there",
+    ),
+  ).toBeVisible();
+});
+
+test("a recipient removed mid-download hears that the link may have ended, and Try again confirms it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+  const recipient = await demo.open("recipient");
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+  await sender.evaluate(() => {
+    (globalThis as { stalled?: boolean }).stalled = true;
+  });
+  await takeButton(recipient).click();
+  await expect(recipient.getByRole("heading", { name: "Downloading…" })).toBeVisible();
+
+  await sender.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(
+    recipient.getByRole("heading", { name: "The sender is no longer connected" }),
+  ).toBeVisible();
+  await expect(recipient.getByText("If the link is gone, ask for a new one.")).toBeVisible();
+
+  await recipient.getByRole("button", { name: "Try again" }).click();
+  await expect(recipient.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
+  await expect(
+    recipient.getByText("Either it has ended, or the sender isn't connected right now."),
+  ).toBeVisible();
+  await expect(recipient.getByText("The link can't be used")).toBeVisible();
+});
+
+test("a recipient whose own network is down reads that, and goes on once it is back", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const link = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna"));
+  const recipient = await demo.open("recipient");
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+
+  await recipient.context().setOffline(true);
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  const offlineTitle = recipient.getByRole("heading", {
+    name: "You're not connected to the internet",
+  });
+  const back = recipient.getByRole("heading", { name: "You're online again" });
+  const alert = recipient.getByRole("alert");
+  const said = recipient.getByRole("status").filter({ hasText: "online again" });
+  await expect(offlineTitle).toBeVisible();
+  await expect(alert).toContainText(
+    "Nothing was received. Connect to the internet, then try again.",
+  );
+
+  await recipient.context().setOffline(false);
+  await expect(back).toBeVisible();
+  await expect(said).toHaveText("You're online again. Press Try again to go on.");
+  await expect(alert).toHaveCount(0);
+  // A network that comes and goes changes what is seen, and interrupts nobody again.
+  await recipient.context().setOffline(true);
+  await expect(offlineTitle).toBeVisible();
+  await recipient.context().setOffline(false);
+  await expect(back).toBeVisible();
+  await expect(said).toHaveCount(0);
+  await expect(alert).toHaveCount(0);
+
+  await recipient.context().setOffline(true);
+  await expect(offlineTitle).toBeVisible();
+  await recipient.getByRole("button", { name: "Try again" }).click();
+  const connecting = recipient.getByRole("heading", { name: "Connecting to the sender…" });
+  const offline = recipient.getByText("You're not connected to the internet. Connect to go on.");
+  await expect(offline).toBeVisible();
+  await expect(connecting).toHaveAccessibleDescription(
+    "You're not connected to the internet. Connect to go on.",
+  );
+
+  // Paused, so the page doesn't connect before its words are read.
+  await recipient.clock.pauseAt((await recipient.evaluate(() => Date.now())) + 100);
+  await recipient.context().setOffline(false);
+  await expect(said).toHaveText("You're online again.");
+  await expect(offline).toHaveCount(0);
+  await recipient.clock.resume();
+  await expect(takeButton(recipient)).toBeVisible({ timeout: 30_000 });
 });
 
 test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({
@@ -661,7 +758,7 @@ test("a channel stuck on connecting joins again, but not with the safety number"
   const erik = await demo.open("erik");
   await erik.addInitScript(stuckChannel);
   await erik.goto(checked);
-  await expect(erik.getByText("The connection to the sender was lost")).toBeVisible();
+  await expect(erik.getByText("The safety number wasn't confirmed")).toBeVisible();
   await expect(erik.getByRole("button", { name: "Try again" })).toBeVisible();
   expect(await joins("erik")).toBe(1);
 });
@@ -711,12 +808,14 @@ for (const dialog of [false, true]) {
 
     await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
     await expect(
-      recipient.getByText("Try again. The download continues where it stopped if it can."),
+      recipient.getByText(
+        "Try again. If the link still works, the download can continue where it stopped.",
+      ),
     ).toBeVisible();
     // Retrying before the sender sees the drop would find the link still busy.
     await expect(
       card.getByText(
-        `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
+        `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
       ),
     ).toBeVisible();
     await set(sender, { stalled: false });
@@ -781,7 +880,9 @@ test("a file that is whole when the connection drops is kept, and the page says 
 
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(
-    recipientRow(sender, name).getByText(`The transfer through ${name}'s link was interrupted.`),
+    recipientRow(sender, name).getByText(
+      `The transfer through ${name}'s link was interrupted at the end.`,
+    ),
   ).toBeVisible();
   await recipient.evaluate(() => (globalThis as { finish?: () => void }).finish?.());
 
@@ -791,6 +892,56 @@ test("a file that is whole when the connection drops is kept, and the page says 
   );
   await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
   expect((await calls())?.at(-1), "neither aborted nor removed").toBe("close");
+});
+
+test("a send whose receipt was lost says that it may have arrived, through later tries until a receipt comes", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(loseReceipt));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+  const card = recipientRow(sender, name);
+  const now = card.getByText(
+    `What you sent may have arrived, so ask ${name} before you send it again.`,
+    { exact: true },
+  );
+  const earlier = card.getByText(
+    `An earlier try may have arrived, so ask ${name} before you send it again.`,
+    { exact: true },
+  );
+
+  const first = await demo.open("recipient-1");
+  await first.goto(link);
+  expect(sha256Hex(await download(first, file))).toBe(sha256Hex(file.bytes));
+  await expect(now).toBeVisible();
+  await expect(
+    card.getByText(
+      `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
+    ),
+  ).toBeVisible();
+  const counted = sender.getByText("0 of 1 delivered, 1 may have arrived", { exact: true });
+  await expect(counted).toBeVisible();
+  // The card says it aloud, so the bar's own status leaves it out.
+  await expect(sender.getByRole("status").filter({ hasText: "delivered," })).toHaveCount(0);
+
+  // Someone opens the link again and leaves.
+  const second = await demo.open("recipient-2");
+  await second.goto(link);
+  await expect(takeButton(second)).toBeVisible();
+  await expect(earlier).toBeVisible();
+  await second.close();
+  await expect(card.getByText(`Waiting for ${name}'s link to be opened again`)).toBeVisible();
+  await expect(card).toContainText(/An earlier try may have arrived.*Waiting for/);
+
+  const third = await demo.open("recipient-3");
+  await third.goto(link);
+  expect(sha256Hex(await download(third, file))).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, name)).toBeAttached();
+  await expect(card.getByText("may have arrived")).toHaveCount(0);
+  await expect(sender.getByText("may have arrived")).toHaveCount(0);
 });
 
 test("a Try again refused as busy keeps the part, and the next one sends only the rest", async ({
@@ -843,7 +994,9 @@ test("a Try again refused as busy keeps the part, and the next one sends only th
   await expect.poll(() => sent(recipient, CREDIT), { timeout: 30_000 }).toBe(2);
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(
-    recipient.getByText("Try again. The download continues where it stopped if it can."),
+    recipient.getByText(
+      "Try again. If the link still works, the download can continue where it stopped.",
+    ),
   ).toBeVisible();
 
   await tryAgain.click();
@@ -857,7 +1010,7 @@ test("a Try again refused as busy keeps the part, and the next one sends only th
 
   await expect(
     recipientRow(sender, name).getByText(
-      `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
+      `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
     ),
   ).toBeVisible();
   await set(sender, { stalled: false });
@@ -1071,7 +1224,7 @@ test("a recipient who leaves mid-download shows the sender's card as interrupted
   await first.close();
   await expect(
     card.getByText(
-      `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
+      `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
     ),
   ).toBeVisible({ timeout: 3_000 });
 
@@ -1107,9 +1260,11 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   const button = takeButton(recipient);
   const tryAgain = recipient.getByRole("button", { name: "Try again" });
   const opened = card.getByText(`${name}'s link has been opened`);
-  const interrupted = card.getByText(
-    `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
-  );
+  // The small file is in the browser's hands by then, so the sender can't tell. Only the first drop is known to be at the end.
+  const interrupted = (atEnd: boolean) =>
+    card.getByText(
+      `The transfer through ${name}'s link was interrupted${atEnd ? " at the end" : ""}. If it didn't arrive, the link can be opened again.`,
+    );
   /** Clicks Receive on the open offer with the dialog doing `mode`, after clearing the log. */
   const pick = async (mode: string) => {
     await expect(opened).toBeVisible();
@@ -1145,11 +1300,11 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await recipient.getByRole("button", { name: "Stop", exact: true }).click();
   await problem(
     "You stopped the download",
-    "Nothing was saved, and the sender sees that it didn't arrive.",
+    "Nothing was saved. The sender may not see that, so let them know.",
   );
   expect(await saved()).toEqual(["pick", "pick"]);
   // Retrying before the sender sees the drop would find the link still busy.
-  await expect(interrupted).toBeVisible();
+  await expect(interrupted(true)).toBeVisible();
   await tryAgain.click();
 
   // Out of space on the second write: the file is aborted and removed, never closed.
@@ -1157,7 +1312,7 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await problem("Couldn't save to your disk", "Check that there's enough space on your disk.");
   expect(await saved()).toEqual(["pick", "write", "write", "abort", "remove"]);
   // The sender had started sending, so the drop shows as interrupted.
-  await expect(interrupted).toBeVisible();
+  await expect(interrupted(false)).toBeVisible();
   await tryAgain.click();
 
   // Picked under another name, and written in full.

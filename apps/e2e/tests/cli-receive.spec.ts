@@ -30,7 +30,9 @@ import { shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
   checkDialog,
+  MISMATCHED,
   makeFile,
+  mistyped,
   openSender,
   senderNumber,
   sha256Hex,
@@ -402,7 +404,8 @@ test.describe("receiving with the CLI", () => {
       "You or the sender said that the safety numbers differ, so nothing was received.",
     );
     const row = recipientRow(sender, name);
-    await expect(row.getByText("The numbers didn't match, so nothing was sent.")).toBeVisible();
+    await expect(row.getByText("The link still works. Ask them to press Try again")).toBeVisible();
+    await expect(row.getByText(MISMATCHED, { exact: true })).toBeVisible();
     expect(await readdir(differs.folder), "nothing is saved").toEqual([]);
 
     // The link still works: a new run is a new connection, with a new number.
@@ -422,5 +425,37 @@ test.describe("receiving with the CLI", () => {
     await expect(delivered(sender, name)).toBeAttached();
     await expectFiles(folder, [file]);
     expect(await stdout(), "stdout holds the path only").toBe(`${join(folder, file.name)}\n`);
+  });
+
+  test.describe("with a mistyped link", () => {
+    // 0.29.0 says that it couldn't connect.
+    needsCliAfter("0.29.0");
+
+    test("fidant receive says that the link is wrong, and writes no part of it", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      const sender = await openSender(demo, makeFile(leaks, canary, 100_001));
+      const link = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna"));
+      const proxy = await recordingProxy("cli", RECEIVES);
+      const folder = await mkdtemp(join(dir, "in-"));
+      const cli = startCli(proxy.origin, proxy.cert, folder, {
+        yes: false,
+        args: ["receive"],
+        stdin: `${linkAt(proxy, mistyped(leaks, link))}\n`,
+      });
+      started.push({
+        end: () => {
+          cli.child.kill();
+          return cli.exited;
+        },
+      });
+      const { code, stderr } = await cli.exited;
+      expect(code).toBe(1);
+      expect(stderr).toContain("This link doesn't work: part of it may be missing or wrong.");
+      await expect(sender.getByText("part of it seems to be wrong")).toBeVisible();
+    });
   });
 });

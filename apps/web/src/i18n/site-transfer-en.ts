@@ -206,13 +206,21 @@ const traces: TraceTexts = {
 
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
-  "Ask the sender to go back to Fidant, then try again. A phone can pause it while they use another app. If that doesn't help, ask for a new link.";
+  "Ask the sender to check that the link is still there and keep Fidant open on the screen, then try again. If the link is gone, ask for a new one.";
+/** When the recipient's own device was offline. */
+const connectFirst = "Connect to the internet, then try again.";
+const continues = "If the link still works, the download can continue where it stopped.";
 /** The same after a connection that failed or was lost, which the network can cause too. */
 const goBackFirst =
   "If the sender is on a phone, ask them to go back to Fidant before you try again.";
 /** Titles that several endings share. */
 const senderGone = "The sender is no longer connected";
 const senderLost = "The connection to the sender was lost";
+const unconfirmed = (continues = "") => ({
+  title: "The safety number wasn't confirmed",
+  body: `The connection ended before both of you had confirmed it, which has to happen within 5 minutes. Try again to compare a new number.${continues} If the link no longer works, ask the sender for a new one.`,
+  offline: `The safety number wasn't confirmed. Connect to the internet, then try again to compare a new number.${continues}`,
+});
 /** What ends a request, or only pauses it. */
 const requestEnds =
   "Closing or reloading the tab ends the request. In the background, the browser can pause it until you come back, and sometimes reloads it.";
@@ -243,6 +251,8 @@ export const transfer = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
+    /** After that count, for the links whose receipt was lost (decision 0244). */
+    maybeArrived: (count: number) => `, ${count}\u00a0may\u00a0have\u00a0arrived`,
     keepOpen: "Keep the tab open",
     /** The same on a phone, which pauses a page that isn't on the screen, open or not. */
     keepOnScreen: "Keep this page on screen",
@@ -362,12 +372,22 @@ export const transfer = {
       compare: "Compare number",
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
-      differed:
-        "The numbers didn't match, so nothing was sent. Someone may have been in between. The link still works if you want to try again.",
+      /** `sent`: the card says that an earlier try may have arrived, so opening the link again depends on that. */
+      differed: (sent: boolean) =>
+        `${sent ? "If it didn't arrive, ask" : "The link still works. Ask"} them to press Try again or open the link again, then compare the new number.`,
+      /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
+      mismatched:
+        "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
+      /** In its place when the connection ended first, as an ordinary drop does too. */
+      cut: "An earlier connection ended before the safety number was confirmed.",
+      /** In the dialog, over a number to compare after one marked as different. */
+      mismatchedBefore:
+        "The number was marked as different before. Someone may be in between, so check every digit.",
       expired:
-        "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
-      limit: (times: number, channel?: string) =>
-        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. ${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
+        "The safety number wasn't confirmed within 5 minutes. The link still works if you want to try again.",
+      /** `warned`: the card says already that someone may have been in between. */
+      limit: (times: number, channel: string | undefined, warned: boolean) =>
+        `The check failed ${times} times, so this link no longer works. ${warned ? "" : "Someone may be trying to get between you. "}${channel ? `Create a new link for ${channel}.` : "Add the recipient under another name for a new link."}`,
     },
     fileFirst: "Add a file or a secret first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,
@@ -380,7 +400,8 @@ export const transfer = {
       delivered: "Done",
     },
     status: {
-      waiting: (name: string) => `Waiting for ${name}'s link to be opened`,
+      waiting: (name: string, again = false) =>
+        `Waiting for ${name}'s link to be opened${again ? " again" : ""}`,
       connecting: (name: string) => `Connecting through ${name}'s link…`,
       offered: (name: string, channel?: string) => `${LinkOf(name, channel)} has been opened`,
       declined: (name: string, channel?: string) =>
@@ -389,8 +410,17 @@ export const transfer = {
       delivered: (name: string, channel?: string) => `Delivered through ${linkOf(name, channel)}`,
       interrupted: (name: string, channel?: string) =>
         `The transfer through ${linkOf(name, channel)} was interrupted. The link can be opened again to retry.`,
+      /** In its place beside `unconfirmed` or `earlier`. `atEnd`: this try was the one lost after all of it went out. */
+      interruptedMaybe: (atEnd: boolean, name: string, channel?: string) =>
+        `The transfer through ${linkOf(name, channel)} was interrupted${atEnd ? " at the end" : ""}. If it didn't arrive, the link can be opened again.`,
       failed: (name: string, channel?: string) =>
         `What you sent didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
+      /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0244). */
+      unconfirmed: (name: string, channel?: string, posted = false) =>
+        `What you sent may have arrived, so ask ${channel ? (posted ? `in ${channel}` : "the person the link is for") : name} before you send it again.`,
+      /** The same from then on, until one is confirmed. */
+      earlier: (name: string, channel?: string, posted = false) =>
+        `An earlier try may have arrived, so ask ${channel ? (posted ? `in ${channel}` : "the person the link is for") : name} before you send it again.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
       recipientOutdated: (name: string, channel?: string, posted = false) =>
@@ -403,6 +433,9 @@ export const transfer = {
     },
     noConnect: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
+    /** The link they opened had another key than ours, or our server changed what their page sent. */
+    badLink: (name: string, channel?: string) =>
+      `${LinkOf(name, channel)} was opened, but part of it seems to be wrong. The link still works, so send them the whole link again.`,
     noRelay: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
     /** `to` is the masked address, like a***@example.se. The card holds the space of `sent` and `verified`, so `sending` and `verifying` are no wider than `sent`. */
@@ -451,7 +484,8 @@ export const transfer = {
       closed:
         "Slack takes no more posts from this command, so name each recipient and send them their link.",
       unposted: "Not posted yet",
-      waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
+      waiting: (channel: string, again = false) =>
+        `Waiting for someone in ${channel} to open it${again ? " again" : ""}`,
       opened: (channel: string) => `Opened in ${channel}`,
       /** `time` is the local time, as 14:32. */
       posted: (channel: string, time: string) => `Posted in ${channel} at ${time}`,
@@ -461,6 +495,13 @@ export const transfer = {
   },
   receive: {
     connecting: "Connecting to the sender…",
+    /** While the browser says that the recipient's own device is offline. */
+    ownNetwork: {
+      title: "You're not connected to the internet",
+      connecting: "You're not connected to the internet. Connect to go on.",
+      /** In their place once the device is online again. */
+      back: { title: "You're online again", body: "Press Try again to go on." },
+    },
     askingRelay:
       "Couldn't connect directly. Waiting for the sender to allow our relay. They must have Fidant open and answer there.",
     /** After a minute of `askingRelay`. */
@@ -545,6 +586,7 @@ export const transfer = {
         lost: {
           title: senderLost,
           body: `Nothing was received. ${goBackFirst}`,
+          offline: `Nothing was received. ${connectFirst}`,
         },
         invalid: {
           title: "Something went wrong with the transfer",
@@ -604,6 +646,8 @@ export const transfer = {
       unsaved: (files: number): string =>
         files > 1 ? "Press Download for each file" : "Press Download to save the file",
       stopped: "Not received",
+      /** For a link that is used, busy or not active: whoever received what was sent can read it too. */
+      link: "The link can't be used",
     },
     // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
     notify: {
@@ -621,7 +665,6 @@ export const transfer = {
           : secrets === 1
             ? "Open the tab to see it."
             : "We checked it: this is exactly what was sent.",
-      stoppedTitle: "Not received",
       stoppedBody: "Open the tab to see why.",
     },
     whatHappened: "What happened",
@@ -629,15 +672,23 @@ export const transfer = {
     encryption: "AES-256-GCM, end to end. The key is in your link and never leaves this browser.",
     encryptionEmailed: "AES-256-GCM. Fidant emailed this link, so our server had its key once.",
     sha256Checked: "SHA-256, checked",
+    /** In place of the same `problems` on a request, whose link is this page's own. */
+    requestProblems: {
+      lostReceiving: {
+        title: senderLost,
+        body: `Try again. The download can continue where it stopped. ${goBackFirst}`,
+        offline: `${connectFirst} The download can continue where it stopped.`,
+      },
+    },
     // Keyed by what went wrong; the page stores the key, so a language switch re-renders it.
     problems: {
       badLink: {
         title: "This link doesn't work",
-        body: "Part of it may be missing. Check that you copied all of it, or ask the sender to send it again.",
+        body: "Part of it may be missing or wrong. Copy the whole link again, or ask the sender to send it again.",
       },
       unknown: {
         title: "This link isn't active",
-        body: goBack,
+        body: `Either it has ended, or the sender isn't connected right now. ${goBack}`,
       },
       unbound: {
         title: "This link no longer works",
@@ -654,26 +705,33 @@ export const transfer = {
       offline: {
         title: senderGone,
         body: goBack,
+        offline: connectFirst,
       },
       offlineReceiving: {
         title: senderGone,
-        body: `The download may be incomplete, and continues where it stopped if it can. ${goBack}`,
+        body: `The download may be incomplete. ${goBack}`,
+        offline: `${connectFirst} ${continues}`,
       },
       lost: {
         title: senderLost,
         body: `Nothing was saved. ${goBackFirst}`,
+        offline: `Nothing was saved. ${connectFirst}`,
       },
       differed: {
         title: "The numbers didn't match",
         body: "So nothing was received. Someone may have been in between. Try again for a new number.",
       },
+      unconfirmed: unconfirmed(),
+      /** On a download that an earlier try started. */
+      unconfirmedReceiving: unconfirmed(" The download continues where it stopped if it can."),
       noNumber: {
         title: "Safety number missing",
         body: "This link had one before, so nothing was received. Someone may be in between. Try again or ask for a new link.",
       },
       lostReceiving: {
         title: senderLost,
-        body: `Try again. The download continues where it stopped if it can. ${goBackFirst}`,
+        body: `Try again. ${continues} ${goBackFirst}`,
+        offline: `${connectFirst} ${continues}`,
       },
       senderBusy: {
         title: "This link is busy",
@@ -695,11 +753,12 @@ export const transfer = {
       },
       stopped: {
         title: "You stopped the download",
-        body: "Nothing was saved, and the sender sees that it didn't arrive.",
+        body: "Nothing was saved. The sender may not see that, so let them know.",
       },
       connect: {
         title: "Couldn't connect to the sender's device",
         body: `Your two devices couldn't reach each other. ${goBackFirst}`,
+        offline: connectFirst,
       },
       browser: {
         title: "This browser can't connect to the sender",
@@ -708,10 +767,12 @@ export const transfer = {
       noRelay: {
         title: "Couldn't connect directly to the sender",
         body: "Your networks probably couldn't connect directly, and our relay wasn't used: the sender hasn't allowed it, or it isn't available right now. Try again, or try another network, for example your phone's mobile data.",
+        offline: connectFirst,
       },
       server: {
         title: "Couldn't reach the server",
         body: "The problem may be our server or your internet connection. Wait a moment and try again.",
+        offline: connectFirst,
       },
       outdated: {
         title: "This page is out of date",
@@ -724,7 +785,7 @@ export const transfer = {
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout), and send you a new link.",
       },
       taken: {
         title: "Another sender connected to this request",
@@ -738,7 +799,7 @@ export const transfer = {
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
       requestSenderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
+        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
       },
       oldServer: {
         title: "The server can't hold requests yet",
@@ -787,8 +848,7 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
-      differed:
-        "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
+      differed: "What they send stays held. Decline it, or wait for a new sender.",
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
@@ -1023,7 +1083,7 @@ export const transfer = {
     bar: { sending: "Submitting", done: "Submitted" },
     broken: {
       title: "This link is broken",
-      body: "Part of it may be missing. Check that you copied all of it, or ask for a new request link.",
+      body: "Part of it may be missing or wrong. Copy the whole link again, or ask for a new request link.",
     },
   },
   secret: {
@@ -1039,14 +1099,17 @@ export const transfer = {
       offlineReceiving: {
         title: senderGone,
         body: `The secret wasn't shown. ${goBack}`,
+        offline: `The secret wasn't shown. ${connectFirst}`,
       },
       lost: {
         title: senderLost,
         body: `The secret wasn't shown. ${goBackFirst}`,
+        offline: `The secret wasn't shown. ${connectFirst}`,
       },
       lostReceiving: {
         title: senderLost,
         body: `The secret wasn't shown. Try again to make sure you get it. ${goBackFirst}`,
+        offline: `The secret wasn't shown. ${connectFirst}`,
       },
       checksum: {
         title: "The secret didn't arrive intact",
@@ -1065,7 +1128,7 @@ export const transfer = {
     },
     first: "Write or paste the secret first.",
     unsendable: (name: string, channel?: string) =>
-      `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
+      `The secret wasn't sent through ${linkOf(name, channel)} this time, because its length would have shown on this connection. The link still works.`,
     receivingTitle: "Opening the secret…",
     doneTitle: (secrets: number): string =>
       secrets > 1 ? "Here are the secrets" : "Here's the secret",

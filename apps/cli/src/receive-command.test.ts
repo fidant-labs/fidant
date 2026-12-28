@@ -426,7 +426,12 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     [
       { type: "error", problem: "unknown" },
       EXIT.error,
-      /isn't active.* go back to Fidant, then run fidant receive again/,
+      /isn't active: it has ended, or .*Ask the sender to check that the link is still there .*then run fidant receive again\. .*ask for a new one\.$/,
+    ],
+    [
+      { type: "error", problem: "unreadable" },
+      EXIT.error,
+      /^This link doesn't work: part of it may be missing or wrong\. Copy the whole link again, or ask the sender to send it again\.$/,
     ],
     [{ type: "error", problem: "used" }, EXIT.error, /already been used/],
     [{ type: "error", problem: "busy" }, EXIT.error, /is busy/],
@@ -438,15 +443,24 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     [
       { type: "error", problem: "left" },
       EXIT.error,
-      /no longer connected.* go back to Fidant, then run fidant receive again/,
+      /no longer connected\. Ask the sender to check that the link is still there .*then run fidant receive again\. .*ask for a new one\.$/,
     ],
     [
       { type: "error", problem: "lost" },
       EXIT.error,
-      /was lost, so nothing was kept.* go back to Fidant/,
+      /was lost, so nothing was kept\. Ask the sender to check that the link is still there .*then run fidant receive again\. .*ask for a new one\.$/,
+    ],
+    [
+      { type: "error", problem: "unconfirmed" },
+      EXIT.error,
+      /^The connection ended before both of you had confirmed the safety number, so nothing was received\. .*within 5 minutes.* run fidant receive again with the same link/,
     ],
     // Either side can have said it.
-    [{ type: "error", problem: "differs" }, EXIT.error, /^You or the sender said/],
+    [
+      { type: "error", problem: "differs" },
+      EXIT.error,
+      /^You or the sender said.* run fidant receive again with the same link/,
+    ],
     [
       { type: "error", problem: "check" },
       EXIT.error,
@@ -467,7 +481,7 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     assert.ok(!h.err().includes(secret) && !h.err().includes(linkId), label);
     said.add(line);
   }
-  assert.equal(said.size, 17);
+  assert.equal(said.size, 19);
 });
 
 test("a full disk is named, with what to do", async () => {

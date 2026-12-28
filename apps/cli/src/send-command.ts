@@ -54,12 +54,39 @@ export const UNSENDABLE =
 /** The end line when a request's form asks for something this run doesn't send; the reason is logged before it. */
 export const UNFILLABLE = "Nothing was sent.";
 
-/** The end line when the request's side connected as often as one run allows (0127 point 7). */
-const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} times, so this run makes no more. Run fidant submit again to retry.`;
+/** The end line when the request's side connected as often as one run allows (0127 point 7), without its advice. */
+const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} times, so this run makes no more.`;
 
-/** The end line when the request's side stopped the submission after accepting it (0125). Only one with `files` can be too large (0222). */
+/** The end line when the request's side stopped the submission after accepting it (0125), without its advice. Only one with `files` can be too large (0222). */
 const tooSlow = (files: boolean) =>
-  `The requester's side stopped the submission before all of it had arrived${files ? ": it took too long, or the files are larger than they take. If the files may be too large, ask how much they take. Otherwise, run" : ", most likely because it took too long. Run"} fidant submit again to retry.`;
+  `The requester's side stopped the submission before all of it had arrived${files ? ": it took too long, or the files are larger than they take." : ", most likely because it took too long."}`;
+
+const RETRY = "Run fidant submit again to retry.";
+
+/** Ends every line but a delivery's or a closed link's once a try was lost after all of it had gone out (0244). */
+const EARLIER = "An earlier try may have arrived, so ask them before you send it again.";
+
+/** What a signal says in its place, since the try it cut off can be the one. */
+const MAYBE = "What you sent may have arrived, so ask them before you send it again.";
+
+/** `line`, or with `earlier` what is still true of it, and EARLIER in place of any advice to retry. */
+function withEarlier(line: string, outcome: SendOutcome, earlier: boolean, files: boolean): string {
+  if (!earlier || outcome === "delivered" || outcome === "closed" || outcome === "interrupted") {
+    return line;
+  }
+  switch (outcome) {
+    case "unsendable":
+      return `It wasn't sent this time, because the text's length would have shown on this connection. ${EARLIER}`;
+    case "unfillable":
+      return EARLIER;
+    case "used-up":
+      return `${USED_UP} ${EARLIER}`;
+    case "too-slow":
+      return `${tooSlow(files)} ${EARLIER}`;
+    default:
+      return `${line} ${EARLIER}`;
+  }
+}
 
 /** The end line when the request's page proved that its link has closed (0227). */
 const CLOSED =
@@ -308,6 +335,8 @@ export async function runSend(
     log(`${OWN_FINGERPRINT_LABEL} ${target.fingerprint}`);
     log("Give it to whoever asked: their request page checks it. Waiting for the page to connect…");
   }
+  // What a signal's end still has to say, after the progress line.
+  const unsaid: string[] = [];
   let results: Awaited<ReturnType<typeof send>>;
   try {
     results = await send({
@@ -394,10 +423,13 @@ export async function runSend(
           log(named ? `${name}: ${line}` : line);
         }
       },
-      onEnd(name, outcome, straight) {
+      onEnd(name, outcome, straight, earlier) {
         // A signal's abort ends every recipient as failed; that is no recipient's end to report.
         if (named && stopped === undefined) {
-          log(`${name}: ${namedMessageFor(outcome, what(), upgrade(), straight)}`);
+          log(`${name}: ${namedMessageFor(outcome, what(), upgrade(), straight, earlier)}`);
+        }
+        if (earlier && stopped !== undefined) {
+          unsaid.push(named ? `${name}: ${MAYBE}` : MAYBE);
         }
         ended += 1;
         // The run ends once every recipient has, even with a Name: line open (0070, 0080).
@@ -425,6 +457,7 @@ export async function runSend(
     if (progressDrawn) {
       err.write("\n");
     }
+    unsaid.forEach(log);
     return stopped;
   }
   if (named) {
@@ -440,7 +473,7 @@ export async function runSend(
   for (const path of paths) {
     files ||= (await stat(path).catch(() => undefined))?.size !== 0;
   }
-  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, files));
+  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, files, results[0]?.earlier));
   return exitCodeFor(outcome);
 }
 
@@ -449,13 +482,24 @@ function sentence(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
-/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow, `straight` SendResult's. */
+/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow, `straight` and `earlier` SendResult's. */
 export function messageFor(
   outcome: SendOutcome,
   what: string,
   upgrade: string,
   straight = false,
   files = false,
+  earlier = false,
+): string {
+  return withEarlier(unnamedLine(outcome, what, upgrade, straight, files), outcome, earlier, files);
+}
+
+function unnamedLine(
+  outcome: SendOutcome,
+  what: string,
+  upgrade: string,
+  straight: boolean,
+  files: boolean,
 ): string {
   switch (outcome) {
     case "delivered":
@@ -477,9 +521,9 @@ export function messageFor(
     case "unfillable":
       return UNFILLABLE;
     case "used-up":
-      return USED_UP;
+      return `${USED_UP} ${RETRY}`;
     case "too-slow":
-      return tooSlow(files);
+      return `${tooSlow(files)} ${files ? "If the files may be too large, ask how much they take. Otherwise, run fidant submit again to retry." : RETRY}`;
     case "closed":
       return CLOSED;
     case "outdated":
@@ -497,7 +541,12 @@ export function namedMessageFor(
   what: string,
   upgrade: string,
   straight = false,
+  earlier = false,
 ): string {
+  return withEarlier(namedLine(outcome, what, upgrade, straight), outcome, earlier, false);
+}
+
+function namedLine(outcome: SendOutcome, what: string, upgrade: string, straight: boolean): string {
   switch (outcome) {
     case "delivered":
       return straight
@@ -518,9 +567,9 @@ export function namedMessageFor(
     case "unfillable":
       return UNFILLABLE;
     case "used-up":
-      return USED_UP;
+      return `${USED_UP} ${RETRY}`;
     case "too-slow":
-      return tooSlow(false);
+      return `${tooSlow(false)} ${RETRY}`;
     case "closed":
       return CLOSED;
     case "outdated":

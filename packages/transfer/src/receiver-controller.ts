@@ -302,7 +302,7 @@ import {
   turnRefused,
   waitsForRelay,
 } from "./receive-guards.ts";
-import { deriveRequestSecret, parseJobKey } from "./request.ts";
+import { answerOf, deriveRequestSecret, parseJobKey } from "./request.ts";
 import { takesSender } from "./request-pin.ts";
 import {
   connectSignaling,
@@ -383,6 +383,8 @@ export type ReceiverProblem =
   | "left"
   /** With afterLoss "continue": a link's first connection never opened. */
   | "connect"
+  /** On a link whose key hasn't worked yet, the sender gave up and none of its signals had opened: the link's key is probably wrong. */
+  | "unreadable"
   /** The recipient's own sink couldn't save what arrived. */
   | "save"
   /** An emailed link's binding is gone, or a plain link is email-bound. */
@@ -479,6 +481,8 @@ export type ReceiverAttempt = {
   readonly resuming?: boolean;
   /** Set once the recipient said the numbers differ. */
   readonly saidDiffers?: boolean;
+  /** With the sender's safety number on: true from the open channel until both said the numbers match. */
+  readonly unconfirmed?: boolean;
   /** Whether this is the latest attempt and it hasn't ended. */
   current(): boolean;
   /**
@@ -678,6 +682,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   rejoining?: boolean;
   /** receiveFile rejected with a lost connection and the attempt waits for `host-gone`. */
   receiveFailed?: boolean;
+  /** Settles once the sender's latest signal was read. */
+  reading?: Promise<void> | undefined;
   /** The join waits for its sender, from the `join` with `wait` until `joined`: a request's (0074), or a link's after the accept (0146) or for a sender that left (0186). */
   parked?: boolean;
   /** Set once the sender's offer arrived. */
@@ -746,6 +752,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   // An offer on this link had the safety number on. The sender sets that when it makes the link, so a
   // later offer without it is someone else's: kept through `start()` (decision 0186).
   let numbered = false;
+  // A peer of this link answered an offer, so the link's key is right.
+  let keyWorks = false;
   // `host-gone`s in a row that found no channel open since, for the pause before the next attempt.
   let gone = 0;
   // The request's sender key the last pairing had.
@@ -840,6 +848,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const { signaling } = attempt;
     attempt.ended = true;
     numbered ||= attempt.peer?.check === true;
+    keyWorks ||= attempt.peer?.answered === true;
     attempt.abort.abort(new Error("attempt ended"));
     for (const timer of attempt.timers) {
       clearTimeout(timer);
@@ -1451,6 +1460,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       gone = 0;
       armSteady();
       attempt.check = info.check;
+      attempt.unconfirmed = info.check;
       if (options.link && numbered && !info.check) {
         finish({ type: "error", problem: "no-number" }, false, true);
         return;
@@ -1523,7 +1533,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         attempt: id,
         signal,
         limit,
-        ...(confirmed && { confirm: confirmed }),
+        ...(confirmed && {
+          confirm: confirmed,
+          onChecked: () => {
+            attempt.unconfirmed = false;
+          },
+        }),
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group: group !== undefined, from: request.from }),
         ...(oneToOne?.number && { number: true }),
@@ -1595,7 +1610,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
-            const answer = `${encodeBase64url(result.sha256)} ${name}`;
+            const answer = answerOf(result.sha256, name);
             if (group && senderKey !== undefined && group.listed.get(senderKey) === answer) {
               hooks.repeated?.();
             } else {
@@ -2022,13 +2037,20 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             pairing = pairWith(request, awaitingKey, message.data);
             awaitingKey = undefined;
           } else if (route === "queue") {
-            void pairing?.then(() => attempt.peer?.handleRelay(message.data));
+            attempt.reading = pairing?.then(() => attempt.peer?.handleRelay(message.data));
           } else {
-            void attempt.peer?.handleRelay(message.data);
+            attempt.reading = attempt.peer?.handleRelay(message.data);
           }
           break;
         }
         case "refused":
+          // Whether the signals before it opened says why the sender gave up.
+          if (message.reason === "drop" && attempt.reading && !attempt.peer?.answered) {
+            const { reading } = attempt;
+            attempt.reading = undefined;
+            void reading.then(() => current() && handle(message));
+            break;
+          }
           // Before the channel opens, the sender allowed our relay: join again to get its
           // credentials. After, the sender can't restart ICE and asks for a new join. Checked
           // first, because the sender has signaled by then.
@@ -2075,6 +2097,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           if (message.reason === "drop") {
             neverConnected();
+            if (options.link && attempt.peer?.unread && !keyWorks) {
+              finish({ type: "error", problem: "unreadable" });
+              break;
+            }
           }
           if (attempt.saidDiffers) {
             finish({ type: "error", problem: "differs" });

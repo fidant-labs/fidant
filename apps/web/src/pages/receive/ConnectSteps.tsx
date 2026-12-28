@@ -2,7 +2,7 @@
 
 import type { Field } from "@fidant/transfer/form";
 import { CONTACT_AFTER_MS } from "@fidant/transfer/receiver-controller";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
@@ -12,6 +12,7 @@ import { FormField, FormRows } from "../../components/form.tsx";
 import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
+import { useNetwork } from "../../lib/use-network.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import type { HeadingTag, View } from "./view.ts";
 
@@ -27,6 +28,8 @@ export function ConnectingStep({
 }) {
   const { t } = useI18n();
   const [long, setLong] = useState(false);
+  const { offline, changes } = useNetwork();
+  const offlineId = useId();
   useEffect(() => {
     if (!view.asking) {
       return;
@@ -68,9 +71,20 @@ export function ConnectingStep({
         {t.receive.from(t.common.sender)} · {t.receive.notVerified}
       </StepLabel>
       <div class="mb-2">
-        <Heading level={heading} class="m-0">
+        <Heading level={heading} class="m-0" aria-describedby={offline ? offlineId : undefined}>
           {view.waiting ? t.receive.waiting.title : t.receive.connecting}
         </Heading>
+        {/* The first two changes are heard, not each time a network comes and goes. */}
+        <p
+          id={offlineId}
+          class="mt-1 mb-0 text-muted-foreground empty:sr-only"
+          role={changes > 2 ? undefined : "status"}
+        >
+          {offline && t.receive.ownNetwork.connecting}
+        </p>
+        <p class="sr-only" role="status">
+          {!offline && changes > 0 && changes <= 2 && `${t.receive.ownNetwork.back.title}.`}
+        </p>
         {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
         <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
           {view.asking ? t.receive.askingRelay : view.waiting && t.receive.waiting.body}

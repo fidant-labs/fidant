@@ -23,6 +23,7 @@ import {
   recipientRow,
   recordTotals,
 } from "../src/fixtures.ts";
+import { holdSignal } from "../src/interpose.ts";
 import { base32Token, type CanaryFile } from "../src/leaks/canary.ts";
 import {
   addRecipient,
@@ -36,6 +37,7 @@ import {
   MiB,
   makeFile,
   messages,
+  mistyped,
   openSender,
   receive,
   recipientNumber,
@@ -444,6 +446,64 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
   await expect(recipient.getByText("This link isn't active")).toBeVisible();
 });
 
+test("a link with one letter of its key wrong says so on both sides, and the right link still works", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file);
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+
+  const mistaken = await demo.open("mistaken");
+  await mistaken.goto(mistyped(leaks, link));
+  await expect(mistaken.getByRole("heading", { name: "This link doesn't work" })).toBeVisible();
+  await expect(
+    mistaken.getByText(
+      "Part of it may be missing or wrong. Copy the whole link again, or ask the sender to send it again.",
+    ),
+  ).toBeVisible();
+  await expect(mistaken.getByText("The link can't be used")).toBeVisible();
+  await expect(mistaken.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(
+    sender.getByText(
+      "was opened, but part of it seems to be wrong. The link still works, so send them the whole link again.",
+    ),
+  ).toBeVisible();
+
+  const { bytes } = await receive(demo, "recipient", link, file, "100 KB");
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+});
+
+test("a recipient who reloads while the sender's signals for the page before are on their way still gets the file", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await demo.open("sender");
+  let signals = 0;
+  // From the offer on, the sender's first signal after its version marker.
+  const late = await holdSignal(sender, (m, sent) => sent && m.t === "relay" && ++signals > 1);
+  await sender.goto("/send");
+  await chooseFile(sender, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+  await continueToLinks(sender);
+  const link = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna"));
+
+  const recipient = await demo.open("recipient");
+  await recipient.goto(link);
+  await expect.poll(late.held).toBeGreaterThan(0);
+  await recipient.reload();
+  // Now the server passes them to the new page, ahead of what the sender sends that one.
+  await expect
+    .poll(async () => (await messages(observed, "recipient", "joined", "frame-received")).length)
+    .toBe(2);
+  late.release();
+  await expect(takeButton(recipient)).toBeVisible({ timeout: 10_000 });
+});
+
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {
   const file = makeFile(leaks, canary, 100_001);
   // Records the sender's notifications, with the page out of focus so it sends them.
@@ -480,6 +540,9 @@ test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, 
   const reopened = await demo.open("reopened");
   await reopened.goto(link);
   await expect(reopened.getByText("This link has already been used")).toBeVisible();
+  // It may be the person who received it, so the bar doesn't say that nothing was.
+  await expect(reopened.getByText("The link can't be used")).toBeVisible();
+  await expect(reopened.getByText("Not received")).toHaveCount(0);
 
   // Well formed, but no sender hosts it: the server refuses.
   const unlistedSecret = canaryKey(canary.fork("unlisted secret")).text;

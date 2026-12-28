@@ -146,6 +146,10 @@ test("the agent section links the template doc and the CLI's pages", () => {
   assert.match(section, /fidant request --file "Signed contract" --file "ID"/);
   assert.match(section, /a label that the person sees, not a path/);
   assert.match(section, /21 if a transfer failed, else 20 if someone declined, else 124/);
+  // 124 can mean that it arrived, and 0.28.0 doesn't say so (0223).
+  assert.match(section, /After 124 it can still have arrived/);
+  assert.match(section, /add --text <label>, --choice or --multi-choice, up to 10 fields/);
+  assert.match(section, /fidant request --template '<link>' <folder>/);
   // The other side picks a saved file's name, so it stays out of commands and out of a repository.
   assert.equal(section.match(/write <folder>\/\* instead/g)?.length, 2);
   assert.match(section, /fidant request <folder> > request\.txt/);
