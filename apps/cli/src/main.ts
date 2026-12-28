@@ -38,7 +38,7 @@ import { basename, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 import { MAX_GROUP_FILES_BYTES, MAX_ITEMS } from "@fidant/transfer/bundle";
-import { type Field, formFits, isLabel, MAX_FIELDS, MAX_LABEL_LENGTH } from "@fidant/transfer/form";
+import { formFits, MAX_FIELDS } from "@fidant/transfer/form";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
@@ -47,6 +47,7 @@ import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
 import { isForeground } from "./foreground.ts";
+import { FIELD_FLAGS, fieldsFrom, isFieldFlag } from "./form-flags.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecrets, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
@@ -82,6 +83,9 @@ const OPTIONS = {
   "max-size": { type: "string" },
   "stop-after": { type: "string" },
   file: { type: "string", multiple: true },
+  text: { type: "string", multiple: true },
+  choice: { type: "string", multiple: true },
+  "multi-choice": { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
@@ -176,8 +180,8 @@ Commands:
   send <file>...          Send files, with --secret a secret text, or both
   receive [<folder>]      Receive from a send link, pasted at a prompt or
                           piped in
-  request [<folder>]      Make a request link for a file, or with --secret for
-                          a secret text
+  request [<folder>]      Make a request link for files, texts or picks from a
+                          list
   submit <link> <file>... Send to the page that made this request link
   browser <file>          Open Fidant's send page with the file chosen
 
@@ -263,11 +267,20 @@ replacing a file. In a terminal it shows the sender's key fingerprint and
 asks before it saves. Prints the saved file's path once its checksum
 matched. With --secret it asks for a secret text instead.
 
+To ask for up to ${MAX_FIELDS} things in one form, give a label for each with the
+first four options, in the order the sender should see them. All of them
+are kept or none. Each prints as label<TAB>path. In a terminal, with no
+folder named, texts and picks are shown instead of saved.
+
 Options:
   --file <label>       Ask for a file under this label, which the sender sees:
-                       a label, not a path. Repeat for up to ${MAX_FIELDS} files, saved
-                       only together: --file "Signed contract" --file "ID"
-                       Each saved file then prints as label<TAB>path
+                       a label, not a path, like --file "Signed contract"
+  --text <label>       Ask for a text, saved as <label>.txt
+  --choice <field>     Ask for one pick from a list: the label on the first
+                       line and an option on each line after it, all in one
+                       pair of quotes. The pick is saved as <label>.txt
+  --multi-choice <field>
+                       The same, but the sender may pick several
   --from <name>        Your name, shown to the sender (not verified)
   --check              Show a safety number that the sender sees too, and
                        go on only once you confirm they match. Needs a
@@ -280,11 +293,11 @@ Options:
   --secret             Ask for a secret text. In a terminal, with no folder
                        named, it shows the secret and saves nothing.
                        Otherwise it saves the secret as secret.txt.
-                       Not with --file
+                       Not with the four options above
   --max-size <size>    Refuse more than this, all files together: a number
                        and B, kB, MB, GB or TB, like 500MB (1 kB is
                        1000 B). With --group, for each submission, at most
-                       33.5MB. Not with --secret
+                       33.5MB. Texts don't count. Only with files
   -y, --no-interactive Save or show without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
@@ -531,25 +544,30 @@ async function requestCommand(): Promise<never> {
     // 0136 point 6.
     usageError("--max-size can't be used with --secret: a secret is at most 32 KiB.");
   }
-  if (values.secret && values.file) {
-    // A form of files and texts is FID-834.
-    usageError("--secret can't be used with --file: ask for a secret or for files.");
+  // In the order of the command line, across the kinds (0232 point 2).
+  const flags = tokens.flatMap((token) =>
+    token.kind === "option" && isFieldFlag(token.name)
+      ? [{ name: token.name, value: token.value ?? "" }]
+      : [],
+  );
+  if (values.secret && flags.length > 0) {
+    usageError(
+      `--secret can't be used with --${flags[0]?.name}: to ask for a secret beside other things, or under a label of its own, use --text.`,
+    );
   }
   if (positionals.length > 1) {
     usageError(`name one folder.\n\n${shortUsage("request")}`);
   }
-  // Trimmed as the page trims them. No message shows a label (0134 point 2).
-  const fields = values.file?.map((label): Field => ({ kind: "file", label: label.trim() }));
-  if (fields && fields.length > MAX_FIELDS) {
-    usageError(
-      `a request takes at most ${MAX_FIELDS} fields: give --file at most ${MAX_FIELDS} times.`,
-    );
+  // No message shows a label or an option (0134 point 2, 0232 point 9).
+  const form = fieldsFrom(flags);
+  if ("problem" in form) {
+    usageError(form.problem);
   }
-  const bad = fields?.findIndex((field) => !isLabel(field.label)) ?? -1;
-  if (bad !== -1) {
-    usageError(
-      `--file ${bad + 1} isn't a label the form can show: use 1 to ${MAX_LABEL_LENGTH} ordinary characters.`,
-    );
+  const fields = flags.length > 0 ? form.fields : undefined;
+  const asksFile = !values.secret && (fields?.some((field) => field.kind === "file") ?? true);
+  const asksText = values.secret || (fields?.some((field) => field.kind !== "file") ?? false);
+  if (values["max-size"] !== undefined && !asksFile) {
+    usageError("--max-size is for files, and this request asks for none: add --file.");
   }
   // Trimmed as the request page trims it, and blank is no name (0145 point 2).
   const from = values.from?.trim() ?? "";
@@ -557,9 +575,13 @@ async function requestCommand(): Promise<never> {
   if (problem) {
     usageError(problem);
   }
-  // Without --file the form has one field, which fits beside any name.
+  // Without a field flag the form has one field, which fits beside any name.
   if (fields && !formFits(fields, from)) {
-    usageError("Your name and the labels are too long together. Shorten your name or a label.");
+    usageError(
+      fields.some((field) => field.kind === "choice")
+        ? "The labels, the options and your name are too long together. Shorten or remove some."
+        : "Your name and the labels are too long together. Shorten your name or a label.",
+    );
   }
   const origin = checkedOrigin();
   checkSignaling();
@@ -574,14 +596,18 @@ async function requestCommand(): Promise<never> {
   if (stopAfter !== undefined && !(/^[1-9]\d*$/.test(stopAfter) && +stopAfter <= MAX_SUBMISSIONS)) {
     usageError(`--stop-after must be a whole number from 1 to ${MAX_SUBMISSIONS}.`);
   }
-  // A run that shows a secret uses no folder (0143 point 2). What stands beside --secret can be a
-  // secret typed where the folder goes.
+  // A run that shows its texts uses a folder only for files (0143 point 2, 0232 point 3). What stands
+  // beside --secret can be a secret typed where the folder goes, and beside --text or --choice a part
+  // of a label without quotes.
   const secret = values.secret !== undefined;
-  const unnamed = secret && positionals.length > 0;
+  const shows = asksText && positionals.length === 0 && isatty(1);
+  const unnamed = secret
+    ? `a folder given with --secret can't be used; ${UNNAMED}.`
+    : "the folder you gave can't be used; it isn't named in case it is part of a label.";
   const folder =
-    !secret || positionals.length > 0 || !isatty(1)
-      ? await writableFolder(positionals[0] ?? ".", (why) =>
-          usageError(unnamed ? `a folder given with --secret can't be used; ${UNNAMED}.` : why),
+    asksFile || !shows
+      ? await writableFolder(positionals[0] ?? ".", (problem) =>
+          usageError(asksText && positionals.length > 0 ? unnamed : problem),
         )
       : undefined;
   const check = values.check ?? false;
@@ -602,6 +628,7 @@ async function requestCommand(): Promise<never> {
       folder,
       secret,
       ...(fields && { fields }),
+      ...(shows && { showTexts: true }),
       from,
       waitMs,
       ...(terminal && { prompt: { keys: process.stdin, check, file } }),
@@ -630,6 +657,9 @@ const UNNAMED = "it isn't named in case it is the secret";
 // The same beside --pick: one without quotes, or with a dash first, reads as options (0130 point 9).
 const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
 
+// The same beside a field of a request's form, whose label or option without quotes reads so too (0232).
+const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
+
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
 
@@ -646,6 +676,7 @@ function parse() {
       args,
       options: (receive ? RECEIVE_OPTIONS : OPTIONS) as typeof OPTIONS,
       allowPositionals: true,
+      tokens: true,
     });
   } catch (error) {
     if (receive) {
@@ -658,10 +689,13 @@ function parse() {
     if (flags.some((arg) => arg === "--pick" || arg.startsWith("--pick="))) {
       return usageError(PICK_PARSE_ERROR);
     }
+    if (flags.some((arg) => /^--(?:text|choice|multi-choice)(?:=|$)/.test(arg))) {
+      return usageError(FORM_PARSE_ERROR);
+    }
     return usageError(`${(error as Error).message}\n\n${shortUsage(command)}`);
   }
 }
-const { values, positionals } = parse();
+const { values, positionals, tokens } = parse();
 const browser = command === "browser";
 // The request link fidant submit sends to.
 const requestLink =
@@ -693,8 +727,10 @@ if (values["max-size"] !== undefined) {
 if (values["stop-after"] !== undefined) {
   usageError("--stop-after is an option of fidant request.");
 }
-if (values.file) {
-  usageError("--file is an option of fidant request.");
+for (const flag of FIELD_FLAGS) {
+  if (values[flag]) {
+    usageError(`--${flag} is an option of fidant request.`);
+  }
 }
 const sending = !browser;
 const secret = values.secret !== undefined;

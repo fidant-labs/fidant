@@ -381,7 +381,7 @@ test("fidant request refuses a bad --file label by its place, or too many, and n
     [["Secret   two"], bad(1)],
     [
       Array<string>(11).fill("Secret"),
-      "fidant: a request takes at most 10 fields: give --file at most 10 times.\n",
+      "fidant: a request takes at most 10 fields: --file, --text, --choice and --multi-choice together.\n",
     ],
   ] as const) {
     const result = await run([
@@ -392,6 +392,57 @@ test("fidant request refuses a bad --file label by its place, or too many, and n
     assert.equal(result.code, EXIT.usage, message);
     assert.equal(result.stderr, message);
     assert.equal(result.stdout, "");
+  }
+});
+
+test("fidant request never shows a label or an option of a field in a usage error", async () => {
+  const folder =
+    "the folder you gave can't be used; it isn't named in case it is part of a label.\n";
+  const parse = /^fidant: an option or its value wasn't understood, and beside a field's label/;
+  for (const [args, stderr] of [
+    [["--text="], "--text 1 isn't a label the form can show: use 1 to 60 ordinary characters.\n"],
+    [
+      ["--choice=Hunter2 size"],
+      "--choice 1 needs its options: write the label on the first line and one option on each line after it, all in one pair of quotes.\n",
+    ],
+    [["--text", "My", "hunter2"], folder],
+    [["--choice", "Size\nS", "hunter2"], folder],
+    [
+      ["--text=Hunter2", "--max-size=5MB"],
+      "--max-size is for files, and this request asks for none: add --file.\n",
+    ],
+    [
+      ["--multi-choice=Hunter2\nS", "--secret"],
+      "--secret can't be used with --multi-choice: to ask for a secret beside other things, or under a label of its own, use --text.\n",
+    ],
+    [["--text", "-hunter2"], parse],
+    [["--text", "IBAN", "--hunter2"], parse],
+    [["--multi-choice", "-hunter2\nS"], parse],
+    [
+      Array.from({ length: 40 }, (_, i) => `hunter2 ${"名".repeat(20)}${i}`).reduce<string[]>(
+        ([flag], option) => [`${flag}\n${option}`],
+        ["--choice=Hunter2"],
+      ),
+      "The labels, the options and your name are too long together. Shorten or remove some.\n",
+    ],
+  ] as const) {
+    const result = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(result.code, EXIT.usage, args[0]);
+    assert.doesNotMatch(result.stderr, /hunter2/i);
+    assert.equal(result.stdout, "");
+    if (typeof stderr === "string") {
+      assert.equal(result.stderr, `fidant: ${stderr}`);
+    } else {
+      assert.match(result.stderr, stderr);
+    }
+  }
+  for (const args of [
+    ["--text=IBAN", "--file", "ID", "--choice", "Size\nS\nM", "--group", "--max-size=5MB"],
+    ["--multi-choice=Days\nMon\nTue", "."],
+  ]) {
+    const ok = await run(["request", ...args, ...UNREACHABLE]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/, "a good form goes on to the floor check");
   }
 });
 
@@ -496,6 +547,9 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
   for (const option of [
     "--file",
+    "--text",
+    "--choice",
+    "--multi-choice",
     "--from",
     "--check",
     "--group",
@@ -534,7 +588,7 @@ test("fidant request --secret never shows what may be a secret in a usage error"
       [["--secret", file], folder],
       [
         ["--secret", "--file", "hunter2"],
-        "--secret can't be used with --file: ask for a secret or for files.\n",
+        "--secret can't be used with --file: to ask for a secret beside other things, or under a label of its own, use --text.\n",
       ],
       [["--secret", "hunter2", "hunter2"], undefined],
       [["--secret", "--wait", "hunter2"], undefined],
@@ -561,7 +615,7 @@ test("fidant request --secret never shows what may be a secret in a usage error"
 
 // Only a run that saves checks the folder, so a current folder that takes no file tells which of
 // the two a run does. root can write anywhere, so the mode alone proves nothing there.
-test("fidant request --secret saves unless stdout is a terminal and no folder is named", {
+test("fidant request --secret or --text saves unless stdout is a terminal and no folder is named", {
   skip: process.getuid?.() === 0,
 }, async () => {
   const locked = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
@@ -587,6 +641,10 @@ test("fidant request --secret saves unless stdout is a terminal and no folder is
     assert.match(await output(true, "--secret", "."), /a folder given with --secret can't be used/);
     assert.match(await output(true), /can't save in \.: permission denied/);
     assert.match(await output(false, "--secret"), /can't save in \.: permission denied/);
+    assert.match(await output(true, "--text=A"), /Can't reach/);
+    assert.match(await output(false, "--text=A"), /can't save in \.: permission denied/);
+    // Its files need the folder, wherever the text goes.
+    assert.match(await output(true, "--text=A", "--file=B"), /can't save in \.: permission denied/);
   } finally {
     await rm(locked, { recursive: true, force: true });
   }
