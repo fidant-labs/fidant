@@ -546,7 +546,7 @@ export const transfer = {
     savedWhereChosenAs: "Saved where you chose, as",
     /** Under what arrived, when the connection was lost before the page could send its receipt. */
     untold:
-      "The sender hasn't been told that this arrived: the connection was lost just before. Their page may say that it was interrupted, so let them know. You don't need to try again.",
+      "This arrived, but the connection was lost before we could tell the sender. Their page may say that it was interrupted, so let them know that it arrived. You don't need to try again.",
     saveFile: "Save file",
     straight: "It came straight from the sender's device",
     doneCaption: "Sent from the sender's device to yours. Encrypted the whole way.",
@@ -922,7 +922,7 @@ export const transfer = {
       delivered: "Delivered to the requester's page",
       declined: "The person who asked declined it.",
       interrupted:
-        "The transfer was interrupted. It is tried again when the requester's page reconnects.",
+        "The transfer was interrupted. It may have arrived, so ask the person who asked for it before you send it again. If their page connects again, it is tried again by itself.",
       failed: "It didn't arrive intact.",
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:

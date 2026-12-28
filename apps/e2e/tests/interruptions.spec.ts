@@ -786,7 +786,9 @@ test("a file that is whole when the connection drops is kept, and the page says 
   await recipient.evaluate(() => (globalThis as { finish?: () => void }).finish?.());
 
   await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible();
-  await expect(recipient.getByText("The sender hasn't been told that this arrived")).toBeVisible();
+  await expect(recipient.getByRole("heading", { level: 1 })).toHaveAccessibleDescription(
+    /^This arrived, but the connection was lost before we could tell the sender\./,
+  );
   await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
   expect((await calls())?.at(-1), "neither aborted nor removed").toBe("close");
 });

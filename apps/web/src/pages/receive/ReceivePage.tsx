@@ -316,7 +316,7 @@ export function ReceivePage({
     switch (end.type) {
       case "received":
       case "declined":
-        // A received end's view, with what arrived, is set by `received` before the attempt ends so.
+        // A received end's view, with what arrived, is set by `received` or `arrived` before the attempt ends so.
         return own(attempt).result ?? { s: "declined" };
       case "stopped":
         return { s: "failed", problem: "stopped" };
@@ -712,13 +712,10 @@ export function ReceivePage({
           show(result);
         }
       },
-      // A group's submission counts only once its sender heard "delivered", or it could arrive twice.
-      ...(!group && {
-        arrived(result) {
-          onReport?.({ type: "received" });
-          show(result, true);
-        },
-      }),
+      arrived(result) {
+        onReport?.({ type: "received" });
+        show(result, true);
+      },
     };
   };
 
@@ -1006,6 +1003,7 @@ export function ReceivePage({
             t.request.reply[view.s === "save" ? "offer" : view.s](
               view.offer.from || t.common.sender,
             )}
+          {view.s === "done" && view.untold && ` ${t.receive.untold}`}
         </p>
       )}
       {!onBar && <ReceiveBar view={view} traces={traces} visible={shown} />}

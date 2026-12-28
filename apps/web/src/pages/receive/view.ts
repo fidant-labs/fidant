@@ -55,6 +55,13 @@ export type DoneItem = Omit<BundleItem, "blob"> & {
   savedAs?: string | undefined;
 };
 
+/** A lone secret that arrived but that the browser can't read. Once RECEIPT went out its link is spent, so there is no Try again. */
+export const unreadableView = (untold: true | undefined): View => ({
+  s: untold ? "failed" : "refused",
+  problem: "save",
+  text: true,
+});
+
 /** How many secrets arrived, or 0 when a file did too: nothing was downloaded then. */
 export const secretsAlone = ({ offer, items }: Extract<View, { s: "done" }>): number =>
   offer.text ? 1 : items?.every((item) => item.kind === "text") ? items.length : 0;
