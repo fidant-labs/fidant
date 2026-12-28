@@ -44,11 +44,11 @@ type Step = (linkId: string) => SenderAction;
 type Person = { name: string; email?: string; check?: boolean; request?: boolean; steps?: Step[] };
 
 const joined =
-  (turn = true): Step =>
+  (turn = true, attempt = ATTEMPT): Step =>
   (linkId) => ({
     type: "joined",
     linkId,
-    attempt: ATTEMPT,
+    attempt,
     iceServers: [],
     turn,
     allowRelay: turn,
@@ -852,6 +852,18 @@ export const STATES: readonly DevState[] = [
   submit("Submitted, group link closed", () => submittedFile([joined(), on("closed")])),
   submit("Interrupted, may have arrived", () =>
     submittedFile([...SENDING, on("end-sent"), on("dropped")]),
+  ),
+  submit("Connecting again, may have arrived", () =>
+    submittedFile([...SENDING, on("end-sent"), on("dropped"), joined(true, "again")]),
+  ),
+  submit("Couldn't connect again, may have arrived", () =>
+    submittedFile([
+      ...SENDING,
+      on("end-sent"),
+      on("dropped"),
+      joined(true, "again"),
+      on("timeout"),
+    ]),
   ),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
   submit("Server unreachable", () => ({
