@@ -15,7 +15,7 @@
 
 ### What released code does with an optional field
 
-We ran `decodeFields`, `readBundle`, `answersChoices`, `parseTemplate` and `formProblem` from `main` at a5fb0733 on hand-made forms and bundles, on 2026-12-28. `form.ts`, `bundle.ts` and `frames.ts` are the same there as in the commit that raised the CLI to 0.28.0, the lowest version the pages take (`MINIMUM_CLI`). An open older page runs the same code.
+We ran `decodeFields`, `readBundle`, `answersChoices`, `parseTemplate` and `formProblem` from `main` at a5fb0733 on hand-made forms and bundles, on 2026-12-28. `form.ts`, `bundle.ts` and `frames.ts` are the same there as in the commit that raised the CLI to 0.28.0, the lowest version the pages take (`MINIMUM_CLI`). A page opened since 10 December runs the same form code and makes the same checks on an answer.
 
 | How FORM or the template marks the field                                            | What a sender's page or CLI from before does                                                                                                                                                                        |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,7 +31,7 @@ We ran `decodeFields`, `readBundle`, `answersChoices`, `parseTemplate` and `form
 | An empty text, or an empty file with no name, for a file | Refuses it: the reply doesn't match        |
 | No item                                                  | Refuses it: the reply doesn't match        |
 
-A requester's side from before never asks for an optional field, so it never gets such an answer from a sender that follows the form. So a key beside `fields` can be added with no change to `FRAME_VERSION` or `MINIMUM_CLI`, as `from` was (0145). The widest form, 1,960 bytes, would take 1,993 with every field marked, of the 2,046 there are.
+A requester's side from before never asks for an optional field, so it never gets such an answer from a sender that follows the form. So a key beside `fields` can be added with no change to `FRAME_VERSION` or `MINIMUM_CLI`, as `from` was (0145). The widest form of files and texts without a name, 1,960 bytes, would take 1,993 with every field marked, of the 2,046 there are. A form with long options, or with the requester's name, can already be too close to that limit for the key.
 
 ## Options considered
 
@@ -50,7 +50,7 @@ Option A. Every field stays required, and a choice that someone may want to skip
 2. **Agents.** `/request-template.txt` tells agents to add one, and its example has "No extras" in "Extras".
 3. **Nothing else changes:** not FORM, the bundle, the template format, the request and submit pages, or the CLI.
 4. **What would change this.** Someone who needs a file that only some senders have, such as a power of attorney beside a signed contract. The extra option can't do that. Option B then gets an issue of its own, and starts from here:
-   - `"optional":[<places>]` beside `fields` in FORM, and `"optional":true` on a template's field;
+   - `"optional":[<places>]` beside `fields` in FORM, with the form's size checked with it, since it can push a form that fits today over the limit, and `"optional":true` on a template's field;
    - an item for every field still, so the places keep matching, with an empty text for a skipped one of any kind, which a requester's side takes only for a field it marked;
    - the submit page, the request page, `fidant submit` and `fidant request` in the same pull request, or gaps in `apps/cli/src/parity.ts`;
    - no new `FRAME_VERSION` or `MINIMUM_CLI`. A sender's page or CLI from before asks for every field, as today.
