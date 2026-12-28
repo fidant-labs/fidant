@@ -248,7 +248,12 @@ test("a recipient back to waiting after an error says why, with or without a rel
     text({ status: "waiting", error: sst.CHECK_DIFFERS }),
     /nothing was sent; waiting for them to try again/,
   );
-  assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link/);
+  // Once an earlier try may have arrived, neither says that nothing was sent.
+  for (const error of [sst.CHECK_DIFFERS, sst.CHECK_EXPIRED] as const) {
+    assert.match(text({ status: "waiting", error }), /nothing was sent/);
+    assert.doesNotMatch(text({ status: "waiting", error, unconfirmed: true }), /nothing was sent/);
+  }
+  assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link$/m);
 });
 
 test("a row whose safety number differed says so under it, whatever it does next", async () => {
@@ -293,17 +298,22 @@ test("a row whose safety number differed says so under it, whatever it does next
 test("a row whose check was cut off says so under it, unless the row says it", async () => {
   const { CHECK_EXPIRED, CHECK_LIMIT } = await import("@fidant/transfer/sender-state");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
-  const said = "      The connection ended before the safety number was confirmed.";
+  const said = "      An earlier connection ended before the safety number was confirmed.";
   assert.ok(said.length <= 80);
-  const says = (fields: Partial<Recipient>) =>
+  const lines = (fields: Partial<Recipient>) =>
     render({
       menu,
       file,
       sender: { recipients: [recipient("Anna", { check: true, lastCheck: "cut", ...fields })] },
       style: plain,
       upgrade,
-    }).includes(said);
+    });
+  const says = (fields: Partial<Recipient>) => lines(fields).includes(said);
   assert.ok(says({ status: "waiting" }));
+  assert.match(
+    lines({ status: "waiting" }).join("\n"),
+    /waiting for them to open the link again$/m,
+  );
   assert.ok(says({ status: "connecting" }));
   assert.ok(!says({ status: "waiting", error: CHECK_EXPIRED }));
   assert.ok(!says({ status: "failed", error: CHECK_LIMIT, locked: true }));

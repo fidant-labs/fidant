@@ -329,7 +329,7 @@ test.describe("safety number", () => {
     await recipient.goto(link);
     const first = await sameNumber(sender, name, recipient);
     const card = recipientRow(sender, name);
-    const cut = card.getByText(`${CUT_OFF} Nothing was sent.`, { exact: true });
+    const cut = card.getByText(CUT_OFF, { exact: true });
     await expect(cut).toHaveCount(0);
     await recipient.reload();
     const second = await sameNumber(sender, name, recipient);
@@ -340,9 +340,9 @@ test.describe("safety number", () => {
     await expect(checkDialog(sender, name).getByText(MISMATCHED_BEFORE)).toHaveCount(0);
     await recipient.close();
     const status = card.locator("[data-status]");
-    await expect(status).toHaveText(`Waiting for ${name}'s link to be opened`);
+    await expect(status).toHaveText(`Waiting for ${name}'s link to be opened again`);
     await expect(status).toBeFocused();
-    await expect(status).toHaveAccessibleDescription(`${CUT_OFF} Nothing was sent.`);
+    await expect(status).toHaveAccessibleDescription(CUT_OFF);
     await expect(card.getByText(MISMATCHED)).toHaveCount(0);
   });
 

@@ -309,15 +309,15 @@ export const transfer: TransferText = {
       compare: "Jämför nummer",
       compareFor: (name: string) => `Jämför nummer för ${name}`,
       waiting: "Väntar på att de också bekräftar",
-      differed:
-        "Inget skickades, men länken fungerar fortfarande. Be dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.",
+      differed: (unsent: boolean) =>
+        `${unsent ? "Inget skickades, men länken" : "Länken"} fungerar fortfarande. Be dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.`,
       mismatched:
         "Kontrollnumret markerades som felaktigt. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
-      cut: "Anslutningen bröts innan kontrollnumret hade bekräftats. Inget skickades.",
+      cut: "En tidigare anslutning bröts innan kontrollnumret hade bekräftats.",
       mismatchedBefore:
         "Numret markerades som felaktigt förut. Någon kan vara emellan, så jämför varje siffra.",
-      expired:
-        "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
+      expired: (unsent: boolean) =>
+        `Kontrollnumret bekräftades inte inom 5 minuter${unsent ? ", så inget skickades" : ""}. Länken fungerar fortfarande om du vill försöka igen.`,
       limit: (times: number, channel: string | undefined, warned: boolean) =>
         `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. ${warned ? "" : "Någon kan försöka ta sig in mellan er. "}${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
     },
@@ -332,7 +332,8 @@ export const transfer: TransferText = {
       delivered: "Klar",
     },
     status: {
-      waiting: (name: string) => `Väntar på att länken till ${name} ska öppnas`,
+      waiting: (name: string, again = false) =>
+        `Väntar på att länken till ${name} ska öppnas${again ? " igen" : ""}`,
       connecting: (name: string) => `Ansluter via länken till ${name}…`,
       offered: (name: string) => `Länken till ${name} har öppnats`,
       declined: (name: string) =>
@@ -399,7 +400,8 @@ export const transfer: TransferText = {
       closed:
         "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
       unposted: "Inte postad än",
-      waiting: (channel: string) => `Väntar på att någon i ${channel} öppnar den`,
+      waiting: (channel: string, again = false) =>
+        `Väntar på att någon i ${channel} öppnar den${again ? " igen" : ""}`,
       opened: (channel: string) => `Öppnad i ${channel}`,
       posted: (channel: string, time: string) => `Postad i ${channel} kl. ${time}`,
       lead: "delade något via Fidant:",
@@ -696,7 +698,6 @@ export const transfer: TransferText = {
         `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
-      cut: "Anslutningen bröts innan kontrollnumret hade bekräftats. Inget togs emot.",
       differed: "Det de skickar hålls kvar. Avböj det, eller vänta på en ny avsändare.",
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",

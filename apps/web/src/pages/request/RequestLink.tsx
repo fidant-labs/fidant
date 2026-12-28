@@ -497,7 +497,7 @@ export function RequestLink({
                 <span>{t.send.check.mismatched}</span>
               </>
             ) : (
-              lastCheck && a.number.cut
+              lastCheck && t.send.check.cut
             )}
           </p>
         )}

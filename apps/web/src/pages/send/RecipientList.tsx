@@ -286,11 +286,16 @@ function RecipientRow({
         : heldNote.current === "over"
           ? t.send.post.over
           : "";
+  // The line on the last check says that the link was open once.
+  const again = checked !== undefined;
+  const waitingLine = channel
+    ? t.send.chat.waiting(channel, again)
+    : t.send.status.waiting(name, again);
   const chatStatus = !channel
     ? undefined
     : status === "waiting"
       ? postState === "posted"
-        ? t.send.chat.waiting(channel)
+        ? waitingLine
         : t.send.chat.unposted
       : status === "connecting" || status === "checking" || status === "offered"
         ? t.send.chat.opened(channel)
@@ -305,7 +310,10 @@ function RecipientRow({
   ) : status === "checking" && check?.said ? (
     t.send.check.waiting
   ) : (
-    (chatStatus ?? t.send.status[status === "checking" ? "offered" : status](name, channel))
+    (chatStatus ??
+    (status === "waiting"
+      ? waitingLine
+      : t.send.status[status === "checking" ? "offered" : status](name, channel)))
   );
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The post button goes once it has answered, so the note takes its focus.
@@ -425,7 +433,7 @@ function RecipientRow({
           // Set while the dialog keeps the card inert, the warning may go unheard: the line that takes focus says it too.
           aria-describedby={checked && warningId}
           tabIndex={-1}
-          data-waiting={channel ? t.send.chat.waiting(channel) : t.send.status.waiting(name)}
+          data-waiting={waitingLine}
           class={`mt-2 mb-0 text-[0.9rem] wrap-anywhere outline-none ${HOLDS_WAITING} ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
           aria-live="polite"
           aria-atomic="true"
@@ -450,9 +458,9 @@ function RecipientRow({
                       : error === TOO_SMALL_FOR_TEXT
                         ? t.secret.unsendable(name, channel)
                         : error === CHECK_DIFFERS
-                          ? t.send.check.differed
+                          ? t.send.check.differed(!recipient.unconfirmed)
                           : error === CHECK_EXPIRED
-                            ? t.send.check.expired
+                            ? t.send.check.expired(!recipient.unconfirmed)
                             : error === CHECK_LIMIT
                               ? t.send.check.limit(
                                   CHECK_ATTEMPTS,

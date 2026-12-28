@@ -356,18 +356,19 @@ export const transfer = {
       compare: "Compare number",
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
-      differed:
-        "Nothing was sent, but the link still works. Ask them to press Try again or open the link again, then compare the new number.",
+      /** `unsent`: no earlier try may have arrived. */
+      differed: (unsent: boolean) =>
+        `${unsent ? "Nothing was sent, but the" : "The"} link still works. Ask them to press Try again or open the link again, then compare the new number.`,
       /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
       mismatched:
         "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
       /** In its place when the connection ended first, as an ordinary drop does too. */
-      cut: "The connection ended before the safety number was confirmed. Nothing was sent.",
+      cut: "An earlier connection ended before the safety number was confirmed.",
       /** In the dialog, over a number to compare after one marked as different. */
       mismatchedBefore:
         "The number was marked as different before. Someone may be in between, so check every digit.",
-      expired:
-        "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
+      expired: (unsent: boolean) =>
+        `The safety number wasn't confirmed within 5 minutes${unsent ? ", so nothing was sent" : ""}. The link still works if you want to try again.`,
       /** `warned`: the card says already that someone may have been in between. */
       limit: (times: number, channel: string | undefined, warned: boolean) =>
         `The check failed ${times} times, so this link no longer works. ${warned ? "" : "Someone may be trying to get between you. "}${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
@@ -383,7 +384,8 @@ export const transfer = {
       delivered: "Done",
     },
     status: {
-      waiting: (name: string) => `Waiting for ${name}'s link to be opened`,
+      waiting: (name: string, again = false) =>
+        `Waiting for ${name}'s link to be opened${again ? " again" : ""}`,
       connecting: (name: string) => `Connecting through ${name}'s link…`,
       offered: (name: string) => `${name}'s link has been opened`,
       declined: (name: string, channel?: string) =>
@@ -454,7 +456,8 @@ export const transfer = {
       closed:
         "Slack takes no more posts from this command, so name each recipient and send them their link.",
       unposted: "Not posted yet",
-      waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
+      waiting: (channel: string, again = false) =>
+        `Waiting for someone in ${channel} to open it${again ? " again" : ""}`,
       opened: (channel: string) => `Opened in ${channel}`,
       /** `time` is the local time, as 14:32. */
       posted: (channel: string, time: string) => `Posted in ${channel} at ${time}`,
@@ -775,7 +778,6 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
-      cut: "The connection ended before the safety number was confirmed. Nothing was received.",
       differed: "What they send stays held. Decline it, or wait for a new sender.",
     },
     used: "This request link has been used. To ask for something more, make a new link.",

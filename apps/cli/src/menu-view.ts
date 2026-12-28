@@ -71,14 +71,14 @@ const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay:
 export type What = "file" | "secret" | "transfer";
 
 // The reducer words its errors for the send page; this is the CLI's wording. `upgrade`
-// is install.ts's upgradeHow for how this copy was installed.
-const errors = (what: What, upgrade: string): Record<string, string> => ({
+// is install.ts's upgradeHow for how this copy was installed. `unsent`: no earlier try may have arrived.
+const errors = (what: What, upgrade: string, unsent: boolean): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
   [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
-  [CHECK_DIFFERS]: "nothing was sent",
+  ...(unsent && { [CHECK_DIFFERS]: "nothing was sent" }),
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
-  [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
+  [CHECK_EXPIRED]: `the safety number wasn't confirmed in time${unsent ? ", so nothing was sent" : ""}`,
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
   [FILE_LOST]: "a file can't be read any more, so this link no longer works",
@@ -89,7 +89,7 @@ const MISMATCHED = [
   "A digit may have been misheard, or someone may have been in between.",
 ];
 /** The same once a check's connection ended first: an ordinary drop looks alike, so no warning. */
-const CUT_OFF = "The connection ended before the safety number was confirmed.";
+const CUT_OFF = "An earlier connection ended before the safety number was confirmed.";
 
 /** The lines on a recipient's last check, under their row and in the summary. */
 export function checkLines(recipient: Recipient, style: Style): string[] {
@@ -112,7 +112,7 @@ export function recipientStatus(
   // A secret in the send, alone or with files: any bar, percentage or speed would show its length.
   hasSecret = what === "secret",
 ): string {
-  const words = errors(what, upgrade);
+  const words = errors(what, upgrade, !recipient.unconfirmed);
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
   switch (recipient.status) {
     case "waiting":
@@ -139,7 +139,7 @@ export function recipientStatus(
       if (recipient.relay) {
         return style.dim("no direct route; waiting for them to connect through the relay");
       }
-      return style.dim("waiting for them to open the link");
+      return style.dim(`waiting for them to open the link${checkNote(recipient) ? " again" : ""}`);
     case "connecting":
       // An attempt with the relay's servers exists only after a stall granted it.
       if (recipient.turn) {

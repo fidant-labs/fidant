@@ -2297,7 +2297,7 @@ for (const [what, actions] of afterDiffers) {
   test(`a number that differed stays noted when ${what}`, () => {
     const { state: s0, linkId } = withChecked();
     const { state } = run(s0, joined(linkId, A), open(linkId), differs(linkId), ...actions(linkId));
-    assert.equal(findRecipient(state, linkId)?.lastCheck, "differed");
+    assert.equal(checkNote(findRecipient(state, linkId) as Recipient), "differed");
   });
 }
 
