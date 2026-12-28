@@ -924,6 +924,9 @@ export const transfer = {
     pickSeveral: "Pick one or more.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
+    /** The same when an earlier try may have arrived. */
+    formChangedUnconfirmed:
+      "The request changed while this page showed it. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */
     groupNote:
       "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files, or less if the person who asked set a lower limit. Several people can submit at once. If many do, yours goes through when one of them is done.",
@@ -953,18 +956,24 @@ export const transfer = {
       declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",
+      /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0223). */
       unconfirmed:
-        "The transfer was interrupted. It may have arrived, so ask the person who asked for it before you send it again. If their page connects again, it is tried again by itself.",
+        "It may have arrived, so ask the person who asked for it before you send it again.",
+      /** The same from then on, until one is confirmed. */
+      earlier:
+        "An earlier try may have arrived, so ask the person who asked for it before you send it again.",
       failed: "It didn't arrive intact.",
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
       /** The requester's side stopped the submission after accepting it, which doesn't say why (decisions 0125 and 0222). */
       tooSlow:
-        "The requester's side stopped this before all of it had arrived, most likely because it took too long. Nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived, most likely because it took too long.",
       /** The same for a submission that holds a file, which can also be too large. */
       tooSlowOrBig:
-        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take. Nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take.",
+      /** After either, unless an earlier try may have arrived. */
+      nothingDelivered: "Nothing was delivered.",
       /** The requester's page proved that its group link takes no more (decision 0227). */
       closed: "This link has closed. The person who asked takes no more submissions on it.",
       /** After `closed`, once something was submitted. */
@@ -983,7 +992,12 @@ export const transfer = {
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>
         `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
+      /** The same when an earlier try may have arrived. */
+      usedUpUnconfirmed: (times: number) =>
+        `The connection to the requester's page ended ${times} times, so this page won't connect again. If your submission didn't arrive, reload the page, then submit again.`,
       ask: "Couldn't connect directly to the requester's page, so nothing has been delivered yet. Allow our relay?",
+      /** The same when an earlier try may have arrived. */
+      askAgain: "Couldn't connect directly to the requester's page. Allow our relay?",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",
       noConnect:
