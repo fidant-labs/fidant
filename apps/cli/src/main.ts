@@ -596,7 +596,7 @@ async function requestCommand(): Promise<never> {
     usageError(form.problem);
   }
   // The rest of a label without quotes stands where the folder goes.
-  const quote = flags.length > 0 ? " Put each label in quotes." : "";
+  const quote = flags.length > 0 ? ' Put each label in straight quotes (").' : "";
   if (positionals.length > 1) {
     usageError(`name one folder.${quote}\n\n${shortUsage("request")}`);
   }
@@ -717,7 +717,7 @@ const UNNAMED = "it isn't named in case it is the secret";
 const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
 
 // The same beside a field of a request's form, whose label or option without quotes reads so too (0232).
-const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put a template link, each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day". fidant request --help lists the options.`;
+const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put a template link, each label, and each choice with its options, in straight quotes ("), and write one that starts with a dash as --text="-1 day". fidant request --help lists the options.`;
 
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
@@ -772,6 +772,12 @@ if (values.help) {
 if (values.version) {
   console.log(cli.version);
   process.exit(0);
+}
+// A chat can turn -- into one long dash, which parseArgs takes for the start of a name.
+if (command === "request" && positionals.some((arg) => /^[\u2010-\u2015\u2212]/.test(arg))) {
+  usageError(
+    "options start with two hyphens (--), and an argument you gave starts with another kind of dash. It isn't shown in case it is part of a label.",
+  );
 }
 // Its labels aren't shown (0233 point 7).
 if ([requestLink ?? "", ...positionals].some(looksLikeTemplate)) {

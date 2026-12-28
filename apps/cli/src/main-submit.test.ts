@@ -405,14 +405,14 @@ test("fidant request refuses a bad --file label by its place, or too many, and n
 
 test("fidant request never shows a label or an option of a field in a usage error", async () => {
   const folder =
-    "can't save in the place you named: no such file or directory (ENOENT). It isn't named in case it is part of a label. Put each label in quotes.\n";
-  const count = /^fidant: name one folder\. Put each label in quotes\.\n\nUsage: /;
+    "can't save in the place you named: no such file or directory (ENOENT). It isn't named in case it is part of a label. Put each label in straight quotes (\").\n";
+  const count = /^fidant: name one folder\. Put each label in straight quotes \("\)\.\n\nUsage: /;
   const parse = /^fidant: an option or its value wasn't understood, and beside a field's label/;
   for (const [args, stderr] of [
     [["--text="], "--text 1 isn't a label the form can show: use 1 to 60 ordinary characters.\n"],
     [
       ["--choice=Hunter2 size"],
-      "--choice 1 needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of quotes.\n",
+      '--choice 1 needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of straight quotes (").\n',
     ],
     [["--choice", "Hunter2", "hunter2", "S"], /^fidant: --choice 1 needs its options: /],
     [["--text", "My", "hunter2", "hunter2"], count],
@@ -421,7 +421,7 @@ test("fidant request never shows a label or an option of a field in a usage erro
     [["--choice", "Size\nS", "hunter2"], folder],
     [
       ["--text", "Hunter2 code", main],
-      "the place you named is not a folder. It isn't named in case it is part of a label. Put each label in quotes.\n",
+      "the place you named is not a folder. It isn't named in case it is part of a label. Put each label in straight quotes (\").\n",
     ],
     [
       ["--text=Hunter2", "--max-size=5MB"],
@@ -509,6 +509,22 @@ test("fidant request refuses a template it can't use, before the server is check
     assert.equal(ok.code, EXIT.error);
     assert.match(ok.stderr, /Can't reach/, "a good template goes on to the floor check");
     assert.doesNotMatch(ok.stderr, /hunter/i, "no terminal, so no log gets its words");
+  }
+});
+
+test("fidant request says that options start with two hyphens when a chat made them one long dash", async () => {
+  for (const args of [
+    ["\u2014text", "Hunter2 code"],
+    ["\u2013group", "--stop-after=8"],
+    ["\u2014template", templateLink()],
+    ["--text=Hunter2", "\u2014file", "Hunter3"],
+  ]) {
+    const result = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(result.code, EXIT.usage);
+    assert.equal(
+      result.stderr,
+      "fidant: options start with two hyphens (--), and an argument you gave starts with another kind of dash. It isn't shown in case it is part of a label.\n",
+    );
   }
 });
 

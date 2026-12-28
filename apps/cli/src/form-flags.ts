@@ -27,7 +27,7 @@ const ORDINARY = `use 1 to ${MAX_LABEL_LENGTH} ordinary characters`;
 function choiceField(value: string, multi: boolean): Field | string {
   const [label = "", ...options] = value.split("\n").map((line) => line.trim());
   if (options.length === 0) {
-    return "needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of quotes";
+    return 'needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of straight quotes (")';
   }
   if (options.length > MAX_OPTIONS) {
     return `has more than ${MAX_OPTIONS} options`;
@@ -91,7 +91,7 @@ export function readTemplateLink(
   if (!url || !looksLikeTemplate(url.href)) {
     return {
       problem:
-        "--template takes a template link, like https://fidant.se/request#t=<JSON>, in one pair of quotes.",
+        '--template takes a template link, like https://fidant.se/request#t=<JSON>, in one pair of straight quotes (").',
     };
   }
   const template = parseTemplate(url.hash);
@@ -99,7 +99,7 @@ export function readTemplateLink(
   if (!template || template === "invalid" || !formFits(fields)) {
     return {
       problem:
-        "the template link can't be read: it was cut short or changed, or it holds something that a request can't ask for. Put it in one pair of quotes.",
+        "the template link can't be read: it was cut short or changed, or it holds something that a request can't ask for. Put it in one pair of straight quotes (\").",
     };
   }
   return { origin: url.origin, template: { ...template, fields } };
