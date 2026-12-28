@@ -4599,7 +4599,7 @@ test("a group link cuts a sender that never offers and one that stalls, and the 
   await expect.poll(stalled).toBe(true);
   await page.clock.fastForward(GROUP_STALL_MS);
   await expect(
-    submission(a).getByText("it took too long, or the files are larger than they take", {
+    submission(a).getByText("most likely because it took too long. Nothing was delivered.", {
       exact: false,
     }),
   ).toBeVisible();
