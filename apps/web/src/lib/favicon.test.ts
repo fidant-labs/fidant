@@ -8,7 +8,8 @@ const svg = (href: string) => decodeURIComponent(href.replace("data:image/svg+xm
 test("an open transfer outranks a finished one, and a finished one outranks none", () => {
   assert.equal(overallStatus(["idle", "idle", "idle"]), "idle");
   assert.equal(overallStatus(["idle", "done", "idle"]), "done");
-  assert.equal(overallStatus(["done", "idle", "active"]), "active");
+  assert.equal(overallStatus(["done", "unsaved", "idle"]), "unsaved");
+  assert.equal(overallStatus(["done", "idle", "active", "unsaved"]), "active");
 });
 
 test("every icon is inline, so no change of status asks the server for anything", () => {
@@ -53,6 +54,7 @@ test("an open transfer shows only the header's green dot, a finished one the che
   const active = svg(faviconHref("active"));
   assert.ok(active.includes("#10b981"));
   assert.ok(!active.includes("M11.25") && !active.includes("<rect"));
+  assert.equal(faviconHref("unsaved"), faviconHref("active"), "no check while a file is left");
   const done = svg(faviconHref("done"));
   assert.ok(done.includes("M9 16.5l5 5") && !done.includes("M11.25"));
 });

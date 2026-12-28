@@ -131,6 +131,8 @@ export function readKeys(options: AddKeysOptions): KeyReader {
       }
     },
     onCrash,
+    // The links are out and their recipients are waited for: only + ends.
+    onGone: stop,
   });
   return { log, stop };
 }

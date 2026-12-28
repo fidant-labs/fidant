@@ -3,7 +3,8 @@
 // Reads arrive as text, decoded across reads, so a character split between two reads arrives
 // whole. A crash would otherwise leave the terminal in raw mode, so while the helper holds it, an
 // uncaught exception or unhandled rejection restores the terminal before the caller's onCrash
-// writes what it may and exits.
+// writes what it may and exits. So does a terminal that goes away while the CLI ignores SIGHUP, as
+// under nohup: nobody is left to answer.
 
 import { StringDecoder } from "node:string_decoder";
 
@@ -23,6 +24,8 @@ export type RawTerminalOptions = {
    * and exits, now or later.
    */
   onCrash(error: unknown): void;
+  /** The terminal went away, called after restore(): for a run that goes on or ends another way. */
+  onGone?(): void;
 };
 
 export type RawTerminal = {
@@ -51,6 +54,8 @@ export function rawTerminal(options: RawTerminalOptions): RawTerminal {
     }
     restored = true;
     stdin.off("data", onData);
+    stdin.off("end", onGone);
+    stdin.off("error", onGone);
     try {
       stdin.setRawMode(false);
     } catch {
@@ -74,6 +79,14 @@ export function rawTerminal(options: RawTerminalOptions): RawTerminal {
       options.onCrash(error);
     }
   };
+  const onGone = (error: unknown = new Error("the terminal is gone")) => {
+    if (!options.onGone) {
+      crash(error);
+      return;
+    }
+    restore();
+    options.onGone();
+  };
   const release = () => {
     restore();
     events.off("uncaughtException", crash);
@@ -86,6 +99,8 @@ export function rawTerminal(options: RawTerminalOptions): RawTerminal {
   try {
     stdin.setRawMode(true);
     stdin.on("data", onData);
+    stdin.on("end", onGone);
+    stdin.on("error", onGone);
     stdin.resume();
   } catch (error) {
     release();

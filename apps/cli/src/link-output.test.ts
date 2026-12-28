@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { text } from "node:stream/consumers";
 import { test } from "node:test";
+import { promisify } from "node:util";
 import {
   IN_CI,
   IN_STEP_FILE,
@@ -185,4 +188,77 @@ test("a typed name gets the same checks as a --to name, in its own words", () =>
   for (const message of [NAME_TAKEN, TYPED_CONTROL, TYPED_BLANK, TYPED_TOO_LONG]) {
     assert.doesNotMatch(message, /--to/);
   }
+});
+
+// The paths reach the shell's commands only as variables.
+const env = {
+  ...process.env,
+  NODE: process.execPath,
+  LINK_OUTPUT: new URL("./link-output.ts", import.meta.url).href,
+};
+const WRITES = `
+  const { writeLink } = await import(process.env.LINK_OUTPUT);
+  await new Promise((resolve) => process.stdin.on("end", resolve).resume());
+  try {
+    writeLink("https://fidant.test/r/a#key");
+    console.error("written");
+  } catch (error) {
+    console.error(error.message);
+  }
+`;
+const UNWRITTEN = "the link can't be written to stdout, so nobody can open it: ";
+
+for (const [to, said] of [
+  ["| cat", "written"],
+  // sh starts the CLI's end once the reader is gone.
+  ["| true", `${UNWRITTEN}broken pipe (EPIPE)`],
+  [">/dev/null", `${UNWRITTEN}stdout is closed or goes to /dev/null`],
+  [">&-", `${UNWRITTEN}stdout is closed or goes to /dev/null`],
+] as const) {
+  test(`a link written to ${to} ends as "${said}"`, async () => {
+    const { stderr } = await promisify(execFile)(
+      "sh",
+      ["-c", `sleep 0.3 | "$NODE" --input-type=module --eval "$0" ${to}`, WRITES],
+      { env },
+    );
+    assert.equal(stderr, `${said}\n`);
+  });
+}
+
+for (const [stdout, reader] of [
+  // A parent that runs the CLI from Node gives it a socket, sh a pipe.
+  ["a pipe", ["sh", "-c", '"$NODE" --input-type=module --eval "$0" | (sleep 0.3; cat)']],
+  ["a socket", [process.execPath, "--input-type=module", "--eval"]],
+] as const) {
+  test(`every link arrives whole and in order at a reader slower than ${stdout} is big`, async () => {
+    const lines = Array.from({ length: 1000 }, (_, n) => `${n}${"x".repeat(3000)}`);
+    const code = `
+      process.stdout.on("error", () => {});
+      const { writeLink } = await import(process.env.LINK_OUTPUT);
+      for (let n = 0; n < 1000; n++) {
+        writeLink(n + "x".repeat(3000));
+        if (n % 2 === 0) {
+          // The reader gets room while a line still waits in the stream.
+          await new Promise((resolve) => setTimeout(resolve, 1));
+        }
+      }
+    `;
+    const [file, ...args] = reader;
+    const child = spawn(file, [...args, code], { env, stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.ok((await text(child.stdout)) === `${lines.join("\n")}\n`, "the lines, unchanged");
+  });
+}
+
+test("a link written to a file is one line in it, after what was there", () => {
+  const out = execFileSync(
+    "sh",
+    [
+      "-c",
+      `f=$(mktemp) && echo before >"$f" && "$NODE" --input-type=module --eval "$0" >>"$f" </dev/null 2>&1; cat "$f"; rm "$f"`,
+      WRITES,
+    ],
+    { env },
+  );
+  assert.equal(out.toString(), "before\nhttps://fidant.test/r/a#key\nwritten\n");
 });

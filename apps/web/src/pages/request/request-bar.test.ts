@@ -65,7 +65,15 @@ test("one link's bar says what its receive page does, a file not saved yet inclu
     undefined,
     undefined,
   ]);
-  assert.equal(requestBar(en, [done(1)])?.done, true);
+  assert.deepEqual(says([done(1)]), [
+    "Received but not saved yet",
+    undefined,
+    "Press Download to save the file",
+  ]);
+  // Download is off while the reply is held.
+  assert.equal(says([held(1, arrived(), { done: true })])?.[2], "Checked, exactly as sent");
+  assert.equal(requestBar(en, [done(1)])?.done, false);
+  assert.equal(requestBar(en, [done(1, true)])?.done, true);
   // A group's page that receives goes before the one parked for the next sender.
   assert.equal(says([link(1, [waiting, receiving], { group: true })])?.[0], "Downloading…");
   assert.equal(requestBar(en, [link(1, [], { group: true, done: true })]), undefined);
