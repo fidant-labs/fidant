@@ -88,12 +88,12 @@ function expectRefusal(page: Page) {
   };
 }
 
-/** Counts `page`'s downloads; the returned check expects the connect error well before the 30 s connect timeout, no offer, no download and no delivery to `name`. */
-function expectNoConnection(page: Page) {
+/** Counts `page`'s downloads; the returned check expects `error` well before the 30 s connect timeout, no offer, no download and no delivery to `name`. */
+function expectNoConnection(page: Page, error = "Couldn't connect to the sender's device") {
   let downloads = 0;
   page.on("download", () => downloads++);
   return async (sender: Page, name: string) => {
-    await expect(page.getByText("Couldn't connect to the sender's device")).toBeVisible({
+    await expect(page.getByText(error)).toBeVisible({
       timeout: 10_000,
     });
     await expect(takeButton(page)).toHaveCount(0);
@@ -173,7 +173,8 @@ test.describe("a hostile path", () => {
       const other = message.data[i] === "A" ? "B" : "A";
       return { ...message, data: message.data.slice(0, i) + other + message.data.slice(i + 1) };
     });
-    const failed = expectNoConnection(recipient);
+    // The first signal: the recipient can't tell this from a link with a wrong key.
+    const failed = expectNoConnection(recipient, "This link doesn't work");
     await recipient.goto(link);
     await failed(sender, name);
     expect(changed, "changed the sender's first signal").toBe(true);
