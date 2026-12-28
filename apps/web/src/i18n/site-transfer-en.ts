@@ -429,7 +429,7 @@ export const transfer = {
       `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
     /** The link they opened had another key than ours, or our server changed what their page sent. */
     badLink: (name: string, channel?: string) =>
-      `${LinkOf(name, channel)} was opened, but part of it seems to be wrong. Send them the whole link again.`,
+      `${LinkOf(name, channel)} was opened, but part of it seems to be wrong. The link still works, so send them the whole link again.`,
     noRelay: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
     /** `to` is the masked address, like a***@example.se. The card holds the space of `sent` and `verified`, so `sending` and `verifying` are no wider than `sent`. */

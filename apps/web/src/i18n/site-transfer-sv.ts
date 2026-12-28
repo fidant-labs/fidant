@@ -370,7 +370,7 @@ export const transfer: TransferText = {
     noConnect: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta till din enhet. Länken fungerar fortfarande om de försöker igen.`,
     badLink: (name: string) =>
-      `Länken till ${name} öppnades, men en del av den verkar vara fel. Skicka hela länken igen.`,
+      `Länken till ${name} öppnades, men en del av den verkar vara fel. Länken fungerar fortfarande, så skicka hela länken igen.`,
     noRelay: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt, och vårt relä är inte tillgängligt just nu. Länken fungerar fortfarande om de försöker igen.`,
     mail: {

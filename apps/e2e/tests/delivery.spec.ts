@@ -468,7 +468,7 @@ test("a link with one letter of its key wrong says so on both sides, and the rig
   await expect(mistaken.getByRole("button", { name: "Try again" })).toHaveCount(0);
   await expect(
     sender.getByText(
-      "was opened, but part of it seems to be wrong. Send them the whole link again.",
+      "was opened, but part of it seems to be wrong. The link still works, so send them the whole link again.",
     ),
   ).toBeVisible();
 
