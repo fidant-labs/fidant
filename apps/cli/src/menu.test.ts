@@ -440,6 +440,18 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.match(fake.screen.at(-1) ?? "", /Select it and press r/);
 
+  // Bo asks too, and is removed: his question never comes back.
+  const [anna] = recipients;
+  assert.ok(anna);
+  recipients = [anna, { ...anna, name: "Bo", linkId: "id-Bo", ask: "b1" }];
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Bo's link couldn't connect directly/);
+  recipients = [anna];
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Anna's link couldn't connect directly/);
+
   // The recipient leaves, so r does nothing: the notice that named it goes.
   recipients = recipients.map(({ ask: _, ...r }) => r);
   given[0]?.onChange?.({ recipients });
@@ -581,7 +593,9 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   given[0]?.onCheckNumber?.("id-Anna", "551 872");
   assert.ok(fake.screen.at(-1)?.includes("Anna's safety number is on their row. Compare it"));
 
-  // Erik's attempt ends, and the notice is about Anna's number, which still asks.
+  // Erik's next number asks last, and his attempt ends: the notice is about Anna's, which still asks.
+  given[0]?.onCheckNumber?.("id-Erik", "402 775");
+  assert.match(fake.screen.at(-1) ?? "", /Erik's safety number is on their row/);
   recipients = recipients.map((r) => (r.name === "Erik" ? { ...r, status: "waiting" } : r));
   given[0]?.onChange?.({ recipients });
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -592,11 +606,21 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   given[0]?.onChange?.({ recipients });
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.doesNotMatch(fake.screen.at(-1) ?? "", /press y|y matches/);
+
+  // Another notice stays when the question before it goes.
+  recipients = recipients.map((r) => (r.name === "Anna" ? { ...r, status: "checking" } : r));
+  given[0]?.onChange?.({ recipients });
+  given[0]?.onCheckNumber?.("id-Anna", "690 134");
+  fake.stdin.emit("data", Buffer.from("q"));
+  recipients = recipients.map((r) => ({ ...r, status: "waiting" }));
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Still sending\. Press q again/);
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);
   screen = fake.screen.join("");
   const after = screen.slice(screen.lastIndexOf("\x1b[?1049l"));
-  assert.doesNotMatch(after, /482|913|105|227|730|118|264|905|318|640|551|872/);
+  assert.doesNotMatch(after, /482|913|105|227|730|118|264|905|318|640|551|872|402|775|690|134/);
   assert.match(
     after,
     /Anna: waiting for them to open the link again\n {2}An earlier connection ended before the safety number was confirmed\.\nErik/,
