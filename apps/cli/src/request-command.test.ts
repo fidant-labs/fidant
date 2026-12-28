@@ -775,6 +775,7 @@ test("Ctrl-C at the offer stops the receiver before the answer, so it isn't a de
 for (const [signal, exit] of [
   ["SIGHUP", 129],
   ["SIGINT", 130],
+  ["SIGQUIT", 131],
   ["SIGTERM", 143],
 ] as const) {
   test(`${signal} at the offer gives the terminal back and exits ${exit}`, async (t) => {
@@ -898,6 +899,7 @@ test("--check -y prints the fingerprint at the accept, since it asked only about
 for (const [signal, exit] of [
   ["SIGHUP", 129],
   ["SIGINT", 130],
+  ["SIGQUIT", 131],
   ["SIGTERM", 143],
 ] as const) {
   for (const dropped of [false, true]) {

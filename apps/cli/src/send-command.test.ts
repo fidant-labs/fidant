@@ -556,6 +556,7 @@ async function linkedWith(events: Pick<NodeJS.Process, "on" | "once" | "off">) {
 for (const [signal, exit] of [
   ["SIGHUP", 129],
   ["SIGINT", 130],
+  ["SIGQUIT", 131],
   ["SIGTERM", 143],
 ] as const) {
   test(`${signal} without the menu closes the socket, then exits ${exit} with no outcome line`, async (t) => {

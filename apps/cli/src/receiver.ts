@@ -637,6 +637,9 @@ function receive(
       }
       const paths = made.map((file) => file.path);
       saved = () => {
+        for (const file of made) {
+          file.keep();
+        }
         if (held.length === 0) {
           return { type: "saved", paths };
         }
