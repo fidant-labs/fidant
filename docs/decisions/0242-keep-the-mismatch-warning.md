@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-28
-- Linear: FID-1041
+- Linear: FID-1041, FID-1043
 - Features: send, request, cli
 
 This record amends 0017 (`0017-check-number.md`) and 0120 (`0120-request-safety-number.md`): read them with "Replacements" below, from this record's merge. It changes nothing in what counts as a leak, and no message, frame or log line.
@@ -34,6 +34,7 @@ Option B, on every page and in the CLI's menu.
 4. **A new number.** Its dialog says over the number, "The number was marked as different before. Someone may be in between, so check every digit." It describes the dialog's title, which takes focus, so a screen reader reads it before the number.
 5. **The CLI.** The menu shows the card's sentence under the recipient's row, says in the notice for a new number what the dialog says, and repeats the sentence in the summary after it closes. `fidant receive` and `fidant request --check` end the run on a number that differs, so nothing can take their last line away. `fidant receive` now says to run it again with the same link, since the link still works; it said to ask for a new one.
 6. **The recipient's page** stays as it is.
+7. **A check that is cut off** (FID-1043). When a connection ends while its number is open and not confirmed, whatever ended it, the card says in the warning's place, "The connection ended before the safety number was confirmed. Nothing was sent." The menu and its summary say the same without "Nothing was sent", and the request page says "Nothing was received". An ordinary lost connection looks the same to the page, so the line has no red, no icon and no word about anyone in between, and the dialog for the next number says nothing of it. It stays and ends as the warning does (point 2). It is the same field as the warning with another value (`lastCheck`), so there is one line at most: a number marked as different replaces it, and it never replaces that. While the status itself says that the 5 minutes ran out or that five attempts failed, the line is left out. On the request page an answer that was taken hides it too, since a matching key fingerprint also lets one through.
 
 ### Replacements
 
@@ -45,8 +46,10 @@ Option B, on every page and in the CLI's menu.
 ## Consequences
 
 - A sender who comes back to the screen sees that a number didn't match, whatever has happened to the link since.
-- This record keeps a warning that somebody has caused. It doesn't make someone in the middle cause one. They know both numbers before either channel opens, so a careful one always ends the connection before anybody has compared. The card then goes back to waiting and says nothing about it. The attempt counts toward the five (0017), and only the last one says that someone may be trying to get in between. FID-1043 is about saying so when a connection ends before the number was compared.
+- This record keeps a warning that somebody has caused. It doesn't make someone in the middle cause one. They know both numbers before either channel opens, so a careful one always ends the connection before anybody has compared. If that is once the number shows, the card now says that the connection ended before it was confirmed (point 7), and goes on saying it. It can't say why. The attempt counts toward the five (0017), and only the last one says that someone may be trying to get in between.
+- Someone in the middle who hangs up before the channel opens leaves no such line, because no number was shown. The card says only that it couldn't connect, until the next join.
+- The recipient's page says that the connection was lost, until the recipient presses "Try again". When the sender's connection to our server seems to drop, or the sender allows our relay, that page connects again by itself (0186), and a new number then takes the old one's place without a word. Our server can cause that, at most 4 times per click. The sender's card has the line then.
 - Someone who has the link can join and claim a newer version of Fidant. The card then asks the sender to reload the page, and a reload ends the links and the warning with them. So the other side can't take the warning away, but it can ask the sender to do something that does. The warning stands beside that request until the sender reloads.
-- Someone in the middle can also hold back the recipient's CHECK 0. The sender's side then sees only a lost connection, as before.
+- Someone in the middle can also hold back the recipient's CHECK 0. The sender's side then sees only a lost connection, and says that the number wasn't confirmed.
 - Anyone who has the link can set the warning, by mistake or on purpose, by saying that the number differs. It then stands on the sender's card until a number is confirmed or the link is removed.
 - A reload of the page ends its links, and the warning with them.
