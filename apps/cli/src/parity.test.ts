@@ -22,7 +22,7 @@ function between(text: string, start: string, end: string): string {
   const to = text.indexOf(end, from);
   assert.ok(
     from >= 0 && to > from,
-    `Expected "${start}" followed by "${end}" in the file this test reads, and did not find them. Restore those markers there, or update the file path and markers where this test calls between().`,
+    `No "${start}" followed by "${end}": restore them in the file read, or update this between() call.`,
   );
   return text.slice(from, to);
 }
@@ -79,18 +79,18 @@ const gapCapability = (key: string) => key.replace(/^capability:/, "");
 test("the reading finds what the controller does", () => {
   assert.ok(
     ACTIONS.size > 20 && MESSAGES.size > 5,
-    `Read ${ACTIONS.size} sender actions (packages/transfer/src/sender-state.ts) and ${MESSAGES.size} signaling messages (packages/protocol/src/signaling.ts), too few: the type declarations changed shape, so update the ACTIONS and MESSAGES readers in this test.`,
+    `Read only ${ACTIONS.size} actions and ${MESSAGES.size} messages: update the ACTIONS and MESSAGES readers in this test.`,
   );
   for (const shared of ["joined", "receipt", "dropped", "stalled"]) {
     assert.ok(
       controllerActions.has(shared),
-      `The reader of sender-controller.ts found no dispatch of ${shared}: either the controller stopped dispatching it (restore it) or its dispatch call changed shape (update the controllerActions regex in this test).`,
+      `No dispatch of ${shared} in sender-controller.ts: restore it, or update the controllerActions regex in this test.`,
     );
   }
   for (const shared of ["host", "refuse", "path", "resume"]) {
     assert.ok(
       controllerMessages.has(shared),
-      `The reader of sender-controller.ts and peer.ts found no send of ${shared}: either the controller stopped sending it (restore it) or its send call changed shape (update the sends regex in this test).`,
+      `No send of ${shared} in sender-controller.ts or peer.ts: restore it, or update the sends regex in this test.`,
     );
   }
 });
