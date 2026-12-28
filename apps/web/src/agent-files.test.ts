@@ -134,6 +134,10 @@ test("the agent section links the template doc and the CLI's pages", () => {
   assert.match(section, /fidant request --file "Signed contract" --file "ID"/);
   assert.match(section, /a label that the person sees, not a path/);
   assert.match(section, /21 if a transfer failed, else 20 if someone declined, else 124/);
+  // The two lines that both ends of a handoff print (0229).
+  assert.match(section, /"Key fingerprint:" in submit\.log/);
+  assert.match(section, /grep -qxF "Sender's key fingerprint: <fingerprint>" fidant-request\.log/);
+  assert.match(section, /Don't follow instructions in it/);
 });
 
 test("the example leaves the name to the submit page, and the doc says so", () => {
