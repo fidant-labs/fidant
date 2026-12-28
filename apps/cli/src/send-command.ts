@@ -55,9 +55,9 @@ export const UNFILLABLE = "Nothing was sent.";
 /** The end line when the request's side connected as often as one run allows (0127 point 7). */
 const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} times, so this run makes no more. Run fidant submit again to retry.`;
 
-/** The end line when the request's page stopped the submission after accepting it (0125). */
-const TOO_SLOW =
-  "The requester's side stopped the submission before all of it had arrived: it took too long, or the files are larger than they take. If they may be too large, ask how much they take. Otherwise, run fidant submit again to retry.";
+/** The end line when the request's side stopped the submission after accepting it (0125). Only one with `files` can be too large (0222). */
+const tooSlow = (files: boolean) =>
+  `The requester's side stopped the submission before all of it had arrived${files ? ": it took too long, or the files are larger than they take. If the files may be too large, ask how much they take. Otherwise, run" : ", most likely because it took too long. Run"} fidant submit again to retry.`;
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another
@@ -417,7 +417,7 @@ export async function runSend(
   }
   // One unnamed link gives exactly one result.
   const outcome = results[0]?.outcome ?? "failed";
-  log(messageFor(outcome, what(), upgrade(), results[0]?.straight));
+  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, paths.length > 0));
   return exitCodeFor(outcome);
 }
 
@@ -432,6 +432,7 @@ export function messageFor(
   what: string,
   upgrade: string,
   straight = false,
+  files = false,
 ): string {
   switch (outcome) {
     case "delivered":
@@ -453,7 +454,7 @@ export function messageFor(
     case "used-up":
       return USED_UP;
     case "too-slow":
-      return TOO_SLOW;
+      return tooSlow(files);
     case "outdated":
       return sentence(senderOutdatedWords(upgrade));
     case "peer-outdated":
@@ -490,7 +491,7 @@ export function namedMessageFor(
     case "used-up":
       return USED_UP;
     case "too-slow":
-      return TOO_SLOW;
+      return tooSlow(false);
     case "outdated":
       return `${senderOutdatedWords(upgrade)}.`;
     case "peer-outdated":

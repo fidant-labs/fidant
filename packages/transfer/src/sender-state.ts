@@ -502,8 +502,7 @@ export const SENDER_OUTDATED = "This page runs an older version than the recipie
 export const RECIPIENT_OUTDATED = "The recipient's page runs an older version than this one.";
 export const INTERRUPTED = "The connection ended while the file was on its way.";
 export const FILE_LOST = "The file can't be sent any more, so this link no longer works.";
-export const TOO_SLOW =
-  "The requester's side stopped the submission: it took too long, or the files are too large.";
+export const TOO_SLOW = "The requester's side stopped the submission after accepting it.";
 export type RecipientError =
   | typeof INTERRUPTED
   | typeof CHECKSUM_MISMATCH

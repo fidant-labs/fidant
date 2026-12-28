@@ -822,7 +822,7 @@ export const transfer: TransferText = {
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
-      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
+      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som frågade har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede: "Det går iväg så fort deras sida är ansluten.",
@@ -850,13 +850,16 @@ export const transfer: TransferText = {
       requesterOutdated:
         "Sidan hos den som bad om det kör en äldre version av Fidant, så inget skickades. Be dem ladda om den och skicka en ny förfrågningslänk.",
       tooSlow:
-        "Den som bad om det tog emot en del och avbröt sedan: det tog för lång tid, eller så är filerna större än de tar emot. Inget kom fram.",
+        "Mottagarsidan avbröt innan allt hade kommit fram, troligen för att det tog för lång tid. Inget levererades.",
+      tooSlowOrBig:
+        "Mottagarsidan avbröt innan allt hade kommit fram: det tog för lång tid, eller så är filerna större än vad mottagaren tar emot. Inget levererades.",
       next: {
         declined: "Om de väntar på svar på länken igen erbjuds det på nytt.",
         failed: "Det skickas igen när deras sida ansluter igen.",
         unsendable: "Den skickas igen när deras sida ansluter igen.",
-        tooSlow:
-          "Kan filerna vara för stora, fråga hur mycket de tar emot. Annars kan du ta bort det här och försöka igen.",
+        tooSlow: "Ta bort det här och försök igen.",
+        tooSlowOrBig:
+          "Om filerna kan vara för stora, fråga hur mycket mottagaren tar emot. Ta annars bort det här och försök igen.",
       },
       usedUp: (times: number) =>
         `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Ladda om den och skicka in på nytt.`,

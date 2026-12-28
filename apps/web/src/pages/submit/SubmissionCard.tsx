@@ -118,7 +118,7 @@ export function SubmissionCard({
   onRemove(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit, usedUp);
+  const problem = problemOf(recipient, t.submit, usedUp, size > 0);
   const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
   const straight = recipient !== undefined && wentStraight(recipient);
@@ -157,7 +157,7 @@ export function SubmissionCard({
         ) : (
           status === "declined" && <Icon name="declined" />
         )}
-        <span>
+        <span class="whitespace-pre-line">
           {straight ? t.send.straight.status : (problem ?? statusOf(recipient, t.submit, usedUp))}
         </span>
       </p>
