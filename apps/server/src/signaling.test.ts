@@ -3771,6 +3771,8 @@ test("a group join after a silent sender goes to the next in line, also when the
   mute.send({ t: "host", links: [], turn: false });
   mute.send({ t: "host", links: [link], turn: false });
   await silent(mute);
+  second.send({ t: "host", links: [link], turn: false });
+  await silent(second);
 
   const two = await wsClient(t, url);
   await groupJoin(two, second, link, linkId());
@@ -3819,6 +3821,21 @@ test("a sender that refused with turn goes first in line for the new join, once 
   asked.send({ t: "refuse", link, attempt: second, reason: "turn" });
   assert.deepEqual(await card.next(), { t: "refused", reason: "turn" });
   await groupJoin(card, next, link, linkId());
+});
+
+test("a sender that refused its guest for another reason than turn goes last in line (0218)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const card = await wsClient(t, url);
+  const attempt = linkId();
+  await groupJoin(card, first, link, attempt);
+  const next = await lineUp(t, url, link);
+  first.send({ t: "refuse", link, attempt, reason: "used" });
+  assert.deepEqual(await card.next(), { t: "refused", reason: "used" });
+  await groupJoin(card, next, link, linkId());
+  await groupJoin(await wsClient(t, url), first, link, linkId());
 });
 
 test("a sender that refuses a join without group with turn goes last in line (0218)", async (t) => {
