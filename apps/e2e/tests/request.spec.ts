@@ -259,10 +259,22 @@ async function requesterNumber(page: Page, name: string): Promise<string> {
   return (await number.textContent()) ?? "";
 }
 
+/** The key fingerprint the submit page shows before Submit. */
+async function unsentFingerprint(sender: Page): Promise<string> {
+  const line = sender
+    .getByRole("region", { name: "Submit to a request" })
+    .getByText("Your key fingerprint:");
+  await expect(line).toHaveText(/: [A-Za-z0-9_-]{22}/);
+  return /: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1] ?? "";
+}
+
 /** A card's safety-number line, by its card key, counted from 0 in the order the links were added. */
 const numberLine = (page: Page, key: number) => page.locator(`[data-status="request-${key}"]`);
 const NUMBER_MATCHED = "You said the safety number matches.";
 const NUMBER_DIFFERS = "What they send stays held.";
+const NUMBER_DIFFERS_MATCH =
+  "The key fingerprint matches, but you said that the safety number differs. What they send stays held until you confirm a number.";
+const NUMBER_DIFFERS_LATE = "This had already started to arrive.";
 const NUMBER_UNANSWERED =
   "Compare the safety number with the sender before you take what they send.";
 
@@ -2887,6 +2899,77 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await expect(more).toBeFocused();
   await expect(page.getByText("It came straight from the sender's device")).toBeVisible();
   await expect(page.getByText("It didn't go through our relay.")).toBeVisible();
+});
+
+test("a number that differs holds the file though the pasted fingerprint matches, until one matches", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const sender = await openSubmit(demo, link, "sender");
+  const dialog = checkDialog(page, "Person 1");
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
+  await fingerprint(page).fill(await unsentFingerprint(sender));
+  await expect(result(page, MATCH)).toBeVisible();
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_MATCH);
+
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const receive = page.getByRole("button", { name: "Receive", exact: true });
+  await expect(receive).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Decline" })).toBeEnabled();
+
+  // Asking again isn't an answer: held while the dialog is open, and after Not now.
+  await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(receive).toBeDisabled();
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  await expect(numberLine(page, 0)).toHaveText(NUMBER_UNANSWERED);
+  await expect(receive).toBeDisabled();
+
+  await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+  await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+  await downloadItem(page, file);
+});
+
+test("a number that differs while the file arrives holds it once it is in", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const sender = await openSubmit(demo, link, "sender", (p) => p.addInitScript(breakableSender));
+  const dialog = checkDialog(page, "Person 1");
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  await fingerprint(page).fill(await unsentFingerprint(sender));
+  await expect(result(page, MATCH)).toBeVisible();
+
+  // The match takes the file without the number, and the sender keeps the rest of it back.
+  await sender.evaluate(() => Object.assign(globalThis, { holdAt: 2 }));
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("progressbar", { name: "Download progress" })).toBeVisible();
+  await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_LATE);
+
+  await sender.evaluate(() => (globalThis as { release?: () => void }).release?.());
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_LATE);
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await expect(numberLine(page, 0)).toHaveCount(0);
 });
 
 test("a received text is hidden again while a pasted fingerprint is wrong", async ({
