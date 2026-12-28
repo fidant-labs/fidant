@@ -243,6 +243,8 @@ export const transfer = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
+    /** After that count, for the links whose receipt was lost (decision 0244). */
+    maybeArrived: (count: number) => `, ${count}\u00a0may\u00a0have\u00a0arrived`,
     keepOpen: "Keep the tab open",
     /** The same on a phone, which pauses a page that isn't on the screen, open or not. */
     keepOnScreen: "Keep this page on screen",
@@ -362,12 +364,22 @@ export const transfer = {
       compare: "Compare number",
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
-      differed:
-        "The numbers didn't match, so nothing was sent. Someone may have been in between. The link still works if you want to try again.",
+      /** `sent`: the card says that an earlier try may have arrived, so opening the link again depends on that. */
+      differed: (sent: boolean) =>
+        `${sent ? "If it didn't arrive, ask" : "The link still works. Ask"} them to press Try again or open the link again, then compare the new number.`,
+      /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
+      mismatched:
+        "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
+      /** In its place when the connection ended first, as an ordinary drop does too. */
+      cut: "An earlier connection ended before the safety number was confirmed.",
+      /** In the dialog, over a number to compare after one marked as different. */
+      mismatchedBefore:
+        "The number was marked as different before. Someone may be in between, so check every digit.",
       expired:
-        "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
-      limit: (times: number, channel?: string) =>
-        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. ${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
+        "The safety number wasn't confirmed within 5 minutes. The link still works if you want to try again.",
+      /** `warned`: the card says already that someone may have been in between. */
+      limit: (times: number, channel: string | undefined, warned: boolean) =>
+        `The check failed ${times} times, so this link no longer works. ${warned ? "" : "Someone may be trying to get between you. "}${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
     },
     fileFirst: "Add a file or a secret first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,
@@ -380,7 +392,8 @@ export const transfer = {
       delivered: "Done",
     },
     status: {
-      waiting: (name: string) => `Waiting for ${name}'s link to be opened`,
+      waiting: (name: string, again = false) =>
+        `Waiting for ${name}'s link to be opened${again ? " again" : ""}`,
       connecting: (name: string) => `Connecting through ${name}'s link…`,
       offered: (name: string, channel?: string) => `${LinkOf(name, channel)} has been opened`,
       declined: (name: string, channel?: string) =>
@@ -389,8 +402,17 @@ export const transfer = {
       delivered: (name: string, channel?: string) => `Delivered through ${linkOf(name, channel)}`,
       interrupted: (name: string, channel?: string) =>
         `The transfer through ${linkOf(name, channel)} was interrupted. The link can be opened again to retry.`,
+      /** In its place beside `unconfirmed` or `earlier`. `atEnd`: this try was the one lost after all of it went out. */
+      interruptedMaybe: (atEnd: boolean, name: string, channel?: string) =>
+        `The transfer through ${linkOf(name, channel)} was interrupted${atEnd ? " at the end" : ""}. If it didn't arrive, the link can be opened again.`,
       failed: (name: string, channel?: string) =>
         `What you sent didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
+      /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0244). */
+      unconfirmed: (name: string, channel?: string, posted = false) =>
+        `What you sent may have arrived, so ask ${channel ? (posted ? `in ${channel}` : "the person the link is for") : name} before you send it again.`,
+      /** The same from then on, until one is confirmed. */
+      earlier: (name: string, channel?: string, posted = false) =>
+        `An earlier try may have arrived, so ask ${channel ? (posted ? `in ${channel}` : "the person the link is for") : name} before you send it again.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
       recipientOutdated: (name: string, channel?: string, posted = false) =>
@@ -451,7 +473,8 @@ export const transfer = {
       closed:
         "Slack takes no more posts from this command, so name each recipient and send them their link.",
       unposted: "Not posted yet",
-      waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
+      waiting: (channel: string, again = false) =>
+        `Waiting for someone in ${channel} to open it${again ? " again" : ""}`,
       opened: (channel: string) => `Opened in ${channel}`,
       /** `time` is the local time, as 14:32. */
       posted: (channel: string, time: string) => `Posted in ${channel} at ${time}`,
@@ -506,7 +529,7 @@ export const transfer = {
     noneLeft: "Nothing left to download.",
     downloaded: "Downloaded",
     /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
-    held: "Shown once you have checked who sent it.",
+    held: "Not shown, because you haven't confirmed who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
     bundle: {
       title: "The sender answered your request",
@@ -695,7 +718,7 @@ export const transfer = {
       },
       stopped: {
         title: "You stopped the download",
-        body: "Nothing was saved, and the sender sees that it didn't arrive.",
+        body: "Nothing was saved. The sender may not see that, so let them know.",
       },
       connect: {
         title: "Couldn't connect to the sender's device",
@@ -724,11 +747,11 @@ export const transfer = {
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout), and send you a new link.",
       },
       taken: {
         title: "Another sender connected to this request",
-        body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. If the sender is a job that ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
+        body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. It may be the same job, run again. To let someone else in, press Wait for a new sender. Or remove this link and make a new one.",
       },
       /** On a one-person request, whose own page made the link, in place of offlineReceiving; before the file arrives the page waits again by itself. */
       senderLeft: {
@@ -738,7 +761,7 @@ export const transfer = {
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
       requestSenderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
+        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
       },
       oldServer: {
         title: "The server can't hold requests yet",
@@ -771,7 +794,10 @@ export const transfer = {
     keepOpen: `Keep this tab open until it has arrived. ${requestEnds}`,
     fingerprint: {
       label: "Key fingerprint (optional)",
-      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one. Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
+      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one.",
+      /** Not on a Safety-number link, where the number holds the reply too. */
+      helpTake:
+        "Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:
@@ -787,9 +813,26 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
-      differed:
-        "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
+      differed: "What they send stays held.",
+      /** Once that sender's connection has ended. */
+      differedGone:
+        "If that sender comes back, what they send stays held. If someone else connects, you choose here whether to let them in.",
+      /** The typed key fingerprint matches (decision 0245). */
+      differedMatch:
+        "The key fingerprint matches, but you said that the safety number differs, so this stays held.",
+      compareAgain: "Press Compare number to check again.",
+      /** While the offer shows Decline. */
+      compareOrDecline: "Press Compare number to check again, or Decline.",
+      differedArriving:
+        "This had already started to arrive. It stays held until you compare the number again and it matches. If you chose where to save it, don't open it before then.",
+      /** Once it has arrived: the first only while something is held, the last only when a file was saved. */
+      differedArrived: "This stays held, and it can't be released any more.",
+      differedTalk:
+        "Talk to the sender, who may see it as delivered, then remove this link and make a new one.",
+      differedSaved: "If you saved a file from it, don't open it yet.",
     },
+    declinedBody:
+      "This link isn't waiting for anyone now. Press Wait for a new sender to let someone answer. Anyone who has the link can, the person you declined too. If the same person comes back, remove this link and send a new one only to the right person.",
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
     /** The bottom bar with two or more links. No-break spaces keep the two numbers on one line. */
@@ -1065,7 +1108,7 @@ export const transfer = {
     },
     first: "Write or paste the secret first.",
     unsendable: (name: string, channel?: string) =>
-      `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
+      `The secret wasn't sent through ${linkOf(name, channel)} this time, because its length would have shown on this connection. The link still works.`,
     receivingTitle: "Opening the secret…",
     doneTitle: (secrets: number): string =>
       secrets > 1 ? "Here are the secrets" : "Here's the secret",

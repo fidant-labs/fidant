@@ -68,8 +68,11 @@ import { maskError, shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
   bundleHash,
+  CUT_OFF,
   checkDialog,
   closing,
+  MISMATCHED,
+  MISMATCHED_BEFORE,
   makeFile,
   NUMBER,
   openSender,
@@ -115,8 +118,9 @@ async function pageFrames(
 /** How many signaling sockets the page opened, and how many of them are still open. */
 async function sockets(
   observed: (name: string) => Observed,
+  actor = "recipient",
 ): Promise<{ opened: number; open: number }> {
-  const records = await observed("recipient").records();
+  const records = await observed(actor).records();
   const count = (type: string) =>
     records.filter((record) => record.type === type && record.url.endsWith("/signal")).length;
   const opened = count("websocket-open");
@@ -228,6 +232,17 @@ async function createLink(page: Page, link: LinkKind = "person"): Promise<string
   return (await shown.textContent()) ?? "";
 }
 
+/** Creates a group's link that closes at one submission. */
+async function createFullAtOne(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await page.getByRole("spinbutton", { name: "Stop after submissions" }).fill("1");
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for Group 1" });
+  await expect(shown).toHaveText(/#[A-Za-z0-9_-]{87}$/);
+  return (await shown.textContent()) ?? "";
+}
+
 /** The fingerprint field and its result line. */
 const fingerprint = (page: Page | Locator) => page.getByLabel("Key fingerprint (optional)");
 const result = (page: Page | Locator, text: string) => page.getByText(text, { exact: false });
@@ -245,10 +260,27 @@ async function requesterNumber(page: Page, name: string): Promise<string> {
   return (await number.textContent()) ?? "";
 }
 
+/** The key fingerprint the submit page shows before Submit. */
+async function unsentFingerprint(sender: Page): Promise<string> {
+  const line = sender
+    .getByRole("region", { name: "Submit to a request" })
+    .getByText("Your key fingerprint:");
+  await expect(line).toHaveText(/: [A-Za-z0-9_-]{22}/);
+  return /: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1] ?? "";
+}
+
 /** A card's safety-number line, by its card key, counted from 0 in the order the links were added. */
 const numberLine = (page: Page, key: number) => page.locator(`[data-status="request-${key}"]`);
 const NUMBER_MATCHED = "You said the safety number matches.";
-const NUMBER_DIFFERS = "The safety numbers differ, so what they send stays held.";
+const NUMBER_DIFFERS = "What they send stays held.";
+const NUMBER_DIFFERS_MATCH =
+  "The key fingerprint matches, but you said that the safety number differs, so this stays held. Press Compare number to check again";
+const NUMBER_DIFFERS_ARRIVING = "This had already started to arrive.";
+const NUMBER_DIFFERS_ARRIVED = "This stays held, and it can't be released any more.";
+const SAVED_FROM_IT = "If you saved a file from it, don't open it yet.";
+/** What a declined card says (decision 0247). */
+const DECLINED_BODY =
+  "This link isn't waiting for anyone now. Press Wait for a new sender to let someone answer. Anyone who has the link can, the person you declined too. If the same person comes back, remove this link and send a new one only to the right person.";
 const NUMBER_UNANSWERED =
   "Compare the safety number with the sender before you take what they send.";
 
@@ -991,6 +1023,48 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.stderr).toContain("This request link has closed");
   });
 
+  test("fidant submit whose receipt was lost hears from the closed link that its file, text and pick are there", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // The closed marker names the answer after 0.28.0 (decision 0236).
+    needsCliAfter("0.28.0");
+    const page = await demo.open("recipient");
+    await page.addInitScript(loseReceipt);
+    await page.goto("/request");
+    const { lunch } = makeChoices(leaks, canary);
+    await addField(page, "file", makeLabel(leaks, canary, "Signed form"));
+    await addField(page, "text", makeLabel(leaks, canary, "Allergies"), 1);
+    await addChoice(page, lunch.label, lunch.options, { index: 2 });
+    const link = await createFullAtOne(page);
+    const text = base32Token(canary.fork("text"), 40);
+    leaks.watchContent("text", text);
+    const from = makeName(leaks, canary, "Build");
+    const [path = ""] = await written([
+      leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 })),
+    ]);
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = startCli(proxy.origin, proxy.cert, path, {
+      yes: false,
+      args: [
+        ...["submit", requestAt(proxy, link), "--from", from],
+        ...["--secret", "--pick", lunch.pick],
+      ],
+      stdin: text,
+    });
+    track(job, [from]);
+    await expect(page.getByText("This request has 1 submission")).toBeVisible();
+    const ended = await job.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered: the recipient's checksum matches.");
+    expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+      true,
+    );
+    await expect(page.getByText("1 of up to 1 submission")).toBeVisible();
+  });
+
   test.describe("requesting with the CLI", () => {
     /**
      * Starts `fidant request <flags> --origin <proxy> <folder>` into a new folder, which the CLI
@@ -1555,6 +1629,139 @@ test.describe("submitting to a request with the CLI", () => {
       expect(joins, "no pairing more").toHaveLength(3);
     });
 
+    test("fidant request --group asks for a text, a file and choices, and a page and fidant submit answer them", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // fidant request takes --text, --choice and --multi-choice after 0.28.0 (decision 0232).
+      needsCliAfter("0.28.0");
+      const files = ["one", "two"].map((name) =>
+        leaks.watch(canaryFile(canary.fork(name), { size: 31_000 })),
+      );
+      const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+      leaks.watchContent("text", text);
+      const { lunch, days } = makeChoices(leaks, canary);
+      const fileLabel = makeLabel(leaks, canary, "Signed contract");
+      const codeLabel = makeLabel(leaks, canary, "Door code");
+      const from = makeName(leaks, canary, "Anna");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      // Not the options: the CLI prints none, and saves each pick in a file.
+      const { cli, folder } = await request(
+        proxy,
+        [...files.map(({ name }) => name), from, fileLabel, codeLabel, lunch.label, days.label],
+        ...["--group", "--stop-after", "2", "--text", codeLabel],
+        ...["--choice", [lunch.label, ...lunch.options].join("\n"), "--file", fileLabel],
+        ...["--multi-choice", [days.label, ...days.options].join("\n")],
+      );
+      const link = await cli.link;
+      const [onPage, inCli] = files as [CanaryFile, CanaryFile];
+      const sender = await openSubmit(demo, link, "sender");
+      const labels = [codeLabel, lunch.label, fileLabel, days.label];
+      await sender.getByLabel(codeLabel).fill(text);
+      await sender.getByRole("radio", { name: lunch.pick }).check();
+      await chooseFor(sender, fileLabel, onPage);
+      for (const pick of days.pick.split("\n")) {
+        await sender.getByRole("checkbox", { name: pick }).check();
+      }
+      await sender.getByLabel("Your name").fill(from);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      await expect(submitted(sender)).toBeVisible();
+
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const [path = ""] = await written([inCli]);
+      const job = startCli(proxyB.origin, proxyB.cert, path, {
+        yes: false,
+        args: [
+          ...["submit", requestAt(proxyB, link), "--secret"],
+          ...["--pick", lunch.pick, "--pick", days.pick],
+        ],
+        stdin: text,
+      });
+      track(job, []);
+      const sent = await job.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      const saved = files.map(({ name }, i) => {
+        const suffix = i === 0 ? "" : ` (${i})`;
+        return [
+          `${codeLabel}${suffix}.txt`,
+          `${lunch.label}${suffix}.txt`,
+          name,
+          `${days.label}${suffix}.txt`,
+        ];
+      });
+      const lines = saved.flatMap((names) =>
+        names.map((name, i) => `${labels[i]}\t${join(folder, name)}\n`),
+      );
+      expect(ended.stdout).toBe(`${link}\n${lines.join("")}`);
+      expect(ended.stderr).toContain("Saved 2 submissions.");
+      for (const [i, names] of saved.entries()) {
+        const held = await Promise.all(names.map((name) => readFile(join(folder, name))));
+        const wanted = [text, lunch.pick, files[i]?.bytes ?? "", days.pick];
+        expect(held.map(sha256Hex)).toEqual(wanted.map((bytes) => sha256Hex(Buffer.from(bytes))));
+      }
+      expect((await readdir(folder)).sort()).toEqual(saved.flat().sort());
+    });
+
+    test("fidant request --template makes the same request as the page does from that link", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // fidant request takes --template after 0.28.0 (decision 0233).
+      needsCliAfter("0.28.0");
+      const label = makeLabel(leaks, canary, "Allergies");
+      const choiceLabel = makeLabel(leaks, canary, "Size");
+      const options = ["Small", "Large"].map((words) => makeLabel(leaks, canary, words));
+      const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+      leaks.watchContent("text", text);
+      leaks.watchContent("pick", options[1] ?? "");
+      // Hand-written, with a space too many, which both sides trim.
+      const template = `/request#t={"v":1,"group":true,"max":1,"fields":[{"kind":"text","label":" ${label} "},{"kind":"choice","label":"${choiceLabel}","options":["${options.join('","')}"]}]}`;
+      const page = await demo.open("recipient");
+      await page.goto(template);
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(
+        proxy,
+        [label, choiceLabel],
+        ...["--group", "--template", proxy.origin + template],
+      );
+      const forms: string[] = [];
+      const fill = async (link: string, name: string) => {
+        const sender = await openSubmit(demo, link, name, (p) => p.addInitScript(keepForms));
+        await sender.getByLabel(label).fill(text);
+        forms.push(
+          await sender.evaluate(() => (globalThis as { forms?: string[] }).forms?.[0] ?? ""),
+        );
+        return sender;
+      };
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByRole("radio", { name: "A group" })).toBeChecked();
+      await expect(page.getByLabel("Stop after")).toHaveValue("1");
+      await page.getByRole("button", { name: "Add link" }).click();
+      await page.getByRole("button", { name: "Continue" }).nth(1).click();
+      const asked = page.getByRole("status", { name: "Request link for Group 1" });
+      await expect(asked).toHaveText(/#/);
+      await fill((await asked.textContent()) ?? "", "sender");
+      const sender = await fill(await cli.link, "sender-b");
+      const [byPage = "", byCli] = forms;
+      expect(byPage, leakFailed("the page's form")).toContain('"group":true');
+      expect(byCli === byPage, "the two FORM frames hold the same").toBe(true);
+
+      // The template's number closes the CLI's link after one submission.
+      await sender.getByRole("radio", { name: options[1] ?? "" }).check();
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("The link is full: it takes at most 1 submission.");
+      expect((await readdir(folder)).sort()).toEqual([`${label}.txt`, `${choiceLabel}.txt`].sort());
+    });
+
     test("fidant request --group saves a file sent again after a lost receipt once", async ({
       demo,
       leaks,
@@ -1947,6 +2154,24 @@ function swapInForm([was, now]: string[]) {
       }
     }
     return plain.buffer;
+  } as SubtleCrypto["decrypt"];
+}
+
+/** Runs in the page as `swapInForm` does: keeps each decrypted FORM's text in `forms`. */
+function keepForms() {
+  const decrypt = SubtleCrypto.prototype.decrypt;
+  const forms: string[] = [];
+  Object.assign(globalThis, { forms });
+  SubtleCrypto.prototype.decrypt = async function (
+    this: SubtleCrypto,
+    ...args: Parameters<SubtleCrypto["decrypt"]>
+  ) {
+    const plain = await Reflect.apply(decrypt, this, args);
+    const text = new TextDecoder().decode(plain);
+    if (text.includes('"fields":[')) {
+      forms.push(text);
+    }
+    return plain;
   } as SubtleCrypto["decrypt"];
 }
 
@@ -2615,6 +2840,18 @@ test("a one-person answer over the cap waits for Receive or Decline", async ({
     await expect(page.getByRole("heading", { name: /^You declined/ })).toBeVisible();
     await expect(sender.getByText(/declined it/)).toBeVisible();
     expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
+
+    // The link waits for no one until the requester says so (decision 0247).
+    const wait = page.getByRole("button", { name: "Wait for a new sender" });
+    await wait.click();
+    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
+    await decline.click();
+    await expect(wait).toBeVisible();
+    await sender.close();
+    await wait.click();
+    await expect(
+      page.getByRole("status").getByText("Waiting for the sender", { exact: true }),
+    ).toHaveCount(1);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -2704,6 +2941,10 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
+  await expect(numberLine(page, 0)).toBeFocused();
+  await expect(numberLine(page, 0)).toHaveAccessibleDescription(MISMATCHED);
+  const warning = page.getByText(MISMATCHED, { exact: true });
+  await expect(warning).toBeVisible();
   await expect(receive).toBeDisabled();
   const compare = page.getByRole("button", { name: "Compare number for Person 1" });
 
@@ -2712,6 +2953,7 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "Not now" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_UNANSWERED);
+  await expect(warning).toBeVisible();
   await expect(receive).toBeDisabled();
   await compare.click();
   await expect(dialog).toBeVisible();
@@ -2732,6 +2974,7 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
+  await expect(warning).toHaveCount(0);
   await expect(numberLine(page, 0)).toBeFocused();
   await expect(compare).toHaveCount(0);
   await expect(taken).toBeVisible({ timeout: 60_000 });
@@ -2751,6 +2994,130 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await expect(more).toBeFocused();
   await expect(page.getByText("It came straight from the sender's device")).toBeVisible();
   await expect(page.getByText("It didn't go through our relay.")).toBeVisible();
+});
+
+test("a number that differs holds the file though the pasted fingerprint matches, until one matches", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const sender = await openSubmit(demo, link, "sender");
+  const dialog = checkDialog(page, "Person 1");
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
+  await fingerprint(page).fill(await unsentFingerprint(sender));
+  await expect(result(page, MATCH)).toBeVisible();
+  await expect(numberLine(page, 0)).toHaveText(`${NUMBER_DIFFERS_MATCH}.`);
+
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const receive = page.getByRole("button", { name: "Receive", exact: true });
+  await expect(receive).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Decline" })).toBeEnabled();
+  await expect(numberLine(page, 0)).toHaveText(`${NUMBER_DIFFERS_MATCH}, or Decline.`);
+
+  // Asking again isn't an answer: held while the dialog is open, and after Not now.
+  await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(receive).toBeDisabled();
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  await expect(numberLine(page, 0)).toHaveText(NUMBER_UNANSWERED);
+  await expect(receive).toBeDisabled();
+
+  await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+  await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+  await downloadItem(page, file);
+});
+
+test("a number that differs while the file arrives holds it once it is in", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const sender = await openSubmit(demo, link, "sender", (p) => p.addInitScript(breakableSender));
+  const dialog = checkDialog(page, "Person 1");
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  await fingerprint(page).fill(await unsentFingerprint(sender));
+  await expect(result(page, MATCH)).toBeVisible();
+
+  // The match takes the file without the number, and the sender keeps the rest of it back.
+  await sender.evaluate(() => Object.assign(globalThis, { holdAt: 2 }));
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("progressbar", { name: "Download progress" })).toBeVisible();
+  await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_ARRIVING);
+
+  await sender.evaluate(() => (globalThis as { release?: () => void }).release?.());
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_ARRIVED);
+  await expect(numberLine(page, 0)).not.toContainText(SAVED_FROM_IT);
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toHaveCount(0);
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await page.getByRole("button", { name: "Clear anyway" }).click();
+  await expect(numberLine(page, 0)).toHaveCount(0);
+});
+
+test("a number that differs after Receive holds the save dialog until one matches", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Disk image");
+  const page = await demo.open("recipient");
+  await page.context().addInitScript(fakeSavePicker);
+  const link = await ask(page, "file", label, "number");
+  await page.evaluate(() => Object.assign(globalThis, { saved: [] }));
+  const saved = () => page.evaluate(() => (globalThis as { saved?: string[] }).saved);
+  const dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
+  try {
+    // One byte over what the page takes unasked, so Receive takes it and a save dialog opens.
+    const big = join(dir, "big.bin");
+    await writeFile(big, "");
+    await truncate(big, maxGroupBundleBytes([{ kind: "file", label }]) + 1);
+    const sender = await openSubmit(demo, link, "sender", (p) => p.addInitScript(breakableSender));
+    const dialog = checkDialog(page, "Person 1");
+    await requesterNumber(page, "Person 1");
+    await dialog.getByRole("button", { name: "Not now" }).click();
+    await fingerprint(page).fill(await unsentFingerprint(sender));
+    await sender.getByLabel(label).setInputFiles(big);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    const receive = page.getByRole("button", { name: "Receive", exact: true });
+    await expect(receive).toBeEnabled();
+
+    // The list of what was sent, which opens the dialog, comes after the answer.
+    await sender.evaluate(() => Object.assign(globalThis, { held: true }));
+    await receive.click();
+    await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+    await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+    await sender.evaluate(() => (globalThis as { release?: () => void }).release?.());
+    const save = page.getByRole("button", { name: /^Save/ });
+    await expect(save).toBeDisabled();
+    await expect(numberLine(page, 0)).toHaveText(`${NUMBER_DIFFERS_MATCH}.`);
+    expect(await saved()).toEqual([]);
+
+    await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+    await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+    await save.click();
+    await expect.poll(saved).toContain("pick");
+    await expect(
+      page.getByText("We checked it: this is exactly the file that was sent."),
+    ).toBeVisible({ timeout: 60_000 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a received text is hidden again while a pasted fingerprint is wrong", async ({
@@ -2809,12 +3176,146 @@ test("a sender whose number the requester answered stays pinned until it waits f
   ).toBeVisible();
   await expect(dialog).toBeHidden();
 
-  // Waiting for a new sender frees the pin, and B asks anew.
+  // Waiting for a new sender frees the pin, and B asks anew. The warning stays all along.
+  const warning = page.getByText(MISMATCHED, { exact: true });
+  await expect(warning).toBeVisible();
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await expect(warning).toBeVisible();
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   await requesterNumber(page, "Person 1");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading")).toHaveAccessibleDescription(MISMATCHED_BEFORE);
+  await expect(warning).toBeVisible();
+});
+
+test("after a number that differs and Decline, one press lets the right sender in", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const dialog = checkDialog(page, "Person 1");
+  const warning = page.getByText(MISMATCHED, { exact: true });
+
+  const a = await openSubmit(demo, link, "sender");
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(numberLine(page, 0)).toHaveText(
+    `${NUMBER_DIFFERS} Press Compare number to check again.`,
+  );
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(numberLine(page, 0)).toHaveText(
+    `${NUMBER_DIFFERS} Press Compare number to check again, or Decline.`,
+  );
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByRole("heading", { name: "You declined" })).toBeVisible();
+  await expect(page.getByText(DECLINED_BODY)).toBeVisible();
+  await expect(numberLine(page, 0)).toBeEmpty();
+  await expect(page.getByText(/tab open|close this tab/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show it again" })).toHaveCount(0);
+  await expect(warning).toBeVisible();
+
+  // The sender that was declined can come back too, and is asked about anew, never let through.
+  const wait = page.getByRole("button", { name: "Wait for a new sender" });
+  await wait.click();
+  await requesterNumber(page, "Person 1");
+  await expect(dialog.getByRole("heading")).toHaveAccessibleDescription(MISMATCHED_BEFORE);
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(wait).toBeVisible();
+  await a.close();
+
+  // The right sender waits until the requester lets a new one in, and is compared anew.
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(b.getByText("Waiting for the requester's page…")).toBeVisible();
+  await wait.click();
+  await requesterNumber(page, "Person 1");
+  await expect(warning).toBeVisible();
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+  await expect(warning).toHaveCount(0);
+  await downloadItem(page, file);
+});
+
+test("a declined sender who stays keeps the right one out, until a new link lets them in", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  // The other sentence is about a link without the safety number.
+  await expect(page.getByText(/paste it here to check/)).not.toContainText("32 MiB");
+
+  const a = await openSubmit(demo, link, "sender");
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(b.getByText("Waiting for the requester's page…")).toBeVisible();
+  const dialog = checkDialog(page, "Person 1");
+  const wait = page.getByRole("button", { name: "Wait for a new sender" });
+  for (const _press of [1, 2]) {
+    await requesterNumber(page, "Person 1");
+    await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+    await page.getByRole("button", { name: "Decline" }).click();
+    await expect(page.getByText(DECLINED_BODY)).toBeVisible();
+    // The declined sender still holds the link, so the press brings the same one back.
+    await wait.click();
+  }
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "Not now" }).click();
+
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for" });
+  await expect(shown).toHaveText(/\/s\//);
+  const fresh = (await shown.textContent()) ?? "";
+  expect(fresh).not.toBe(link);
+  const c = await openSubmit(demo, fresh, "sender-c");
+  await requesterNumber(page, "Person 2");
+  await checkDialog(page, "Person 2")
+    .getByRole("button", { name: "It matches for Person 2" })
+    .click();
+  await chooseFor(c, label, file);
+  await c.getByRole("button", { name: "Submit", exact: true }).click();
+  await downloadItem(page, file);
+});
+
+test("a card whose sender left after a number that differs names no button that isn't there", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const a = await openSubmit(demo, link, "sender");
+  await requesterNumber(page, "Person 1");
+  await checkDialog(page, "Person 1")
+    .getByRole("button", { name: "It differs for Person 1" })
+    .click();
+  await a.close();
+  await expect(numberLine(page, 0)).toContainText("If someone else connects, you choose here");
+  await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
+
+  await openSubmit(demo, link, "sender-b");
+  await expect(
+    page.getByRole("heading", { name: "Another sender connected to this request" }),
+  ).toBeVisible();
+  await expect(numberLine(page, 0)).toBeEmpty();
+  await expect(
+    page.getByText("To let someone else in, press Wait for a new sender."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await requesterNumber(page, "Person 1");
 });
 
 test("Remove drops a waiting request link, and the other one still receives", async ({
@@ -3359,6 +3860,7 @@ test("a request whose connection keeps dropping stops on both sides, until Try a
   await expect(
     page.getByRole("heading", { name: "The connection to the sender was lost" }),
   ).toBeVisible();
+  await expect(page.getByText(CUT_OFF, { exact: true })).toBeVisible();
   await expect(sender.getByText("ended 5 times")).toBeVisible();
   await expect(submit).toBeDisabled();
   await expect(sender.getByText("Your key fingerprint:")).toHaveCount(0);
@@ -5061,6 +5563,43 @@ test("an answer sent again after a lost receipt is listed once, and the same one
     await expect(submissions).toHaveCount(i + 1);
     await expect(page.getByText(`${i + 1} of up to 100 submissions`)).toBeVisible();
   }
+});
+
+test("the last answer's sender hears that it arrived once the link has closed, and a late sender's page lets go alike", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  await page.addInitScript(loseReceipt);
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createFullAtOne(page);
+
+  const sender = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText("This request has 1 submission")).toBeVisible();
+  await waitOut([page, sender], submitted(sender));
+  expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+    true,
+  );
+  await expect(page.getByText("1 of up to 1 submission")).toBeVisible();
+  // What our server sees is what it sees of a late sender: no link, and the socket stays.
+  const last = async (name: string) => (await pageFrames(observed, "frame-sent", name)).at(-1);
+  const letGo = { t: "host", links: [], turn: false };
+  await expect.poll(() => last("sender")).toMatchObject(letGo);
+  expect((await sockets(observed, "sender")).open).toBe(1);
+
+  const late = await openSubmit(demo, link, "sender-late", (p) => p.clock.install());
+  await waitOut([page, late], late.getByText("This link has closed.", { exact: false }));
+  await expect.poll(() => last("sender-late")).toMatchObject(letGo);
+  expect((await sockets(observed, "sender-late")).open).toBe(1);
 });
 
 test("a group link closes by itself at the number of submissions picked for it", async ({

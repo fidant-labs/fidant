@@ -195,7 +195,7 @@ test("text from the body never reaches what the CLI prints", async () => {
 test("the texts name the version, the origin and the way to upgrade", () => {
   assert.equal(
     belowText("0.1.0", "https://fidant.se", "0.2.0", upgradeHow("brew")),
-    "this is fidant 0.1.0, and https://fidant.se needs 0.2.0 or later. To keep using it, upgrade it with brew upgrade fidant.",
+    "this is fidant 0.1.0, and https://fidant.se needs 0.2.0 or later. To keep using it, upgrade it with brew upgrade fidant-labs/tap/fidant.",
   );
   assert.equal(
     behindText("0.1.0", "0.2.0", upgradeHow("checkout")),

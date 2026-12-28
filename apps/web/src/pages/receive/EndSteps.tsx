@@ -43,21 +43,28 @@ function EndAction({
   );
 }
 
+/** On a request, `onWaitAgain` takes the place of Show it again: the page waits for no one after a Decline (decision 0247). */
 export function DeclinedStep({
   heading,
   onShowAgain,
+  onWaitAgain,
 }: {
   heading: HeadingTag;
   onShowAgain(): void;
+  onWaitAgain: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   return (
     <>
       <Heading level={heading}>{t.receive.sent.declinedTitle}</Heading>
-      <Lede>{t.receive.declinedBody}</Lede>
-      <EndAction variant="outline" onClick={onShowAgain}>
-        {t.receive.sent.showAgain}
-      </EndAction>
+      <Lede>{onWaitAgain ? t.request.declinedBody : t.receive.declinedBody}</Lede>
+      {onWaitAgain ? (
+        <EndAction onClick={onWaitAgain}>{t.receive.waitAgain}</EndAction>
+      ) : (
+        <EndAction variant="outline" onClick={onShowAgain}>
+          {t.receive.sent.showAgain}
+        </EndAction>
+      )}
     </>
   );
 }

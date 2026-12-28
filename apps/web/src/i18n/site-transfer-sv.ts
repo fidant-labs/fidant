@@ -198,6 +198,7 @@ export const transfer: TransferText = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
+    maybeArrived: (count: number) => `, ${count}\u00a0kan\u00a0ha\u00a0kommit\u00a0fram`,
     keepOpen: "Håll fliken öppen",
     keepOnScreen: "Ha sidan framme",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
@@ -311,12 +312,17 @@ export const transfer: TransferText = {
       compare: "Jämför nummer",
       compareFor: (name: string) => `Jämför nummer för ${name}`,
       waiting: "Väntar på att de också bekräftar",
-      differed:
-        "Numren stämde inte, så inget skickades. Någon kan ha varit emellan. Länken fungerar fortfarande om du vill försöka igen.",
+      differed: (sent: boolean) =>
+        `${sent ? "Om det inte kom fram, be" : "Länken fungerar fortfarande. Be"} dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.`,
+      mismatched:
+        "Kontrollnumret markerades som felaktigt. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
+      cut: "En tidigare anslutning bröts innan kontrollnumret hade bekräftats.",
+      mismatchedBefore:
+        "Numret markerades som felaktigt förut. Någon kan vara emellan, så jämför varje siffra.",
       expired:
-        "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
-      limit: (times: number, channel?: string) =>
-        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. ${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
+        "Kontrollnumret bekräftades inte inom 5 minuter. Länken fungerar fortfarande om du vill försöka igen.",
+      limit: (times: number, channel: string | undefined, warned: boolean) =>
+        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. ${warned ? "" : "Någon kan försöka ta sig in mellan er. "}${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
     },
     fileFirst: "Lägg till en fil eller en hemlighet först.",
     full: (max: number) => `Du kan skicka till högst ${max} personer åt gången.`,
@@ -329,7 +335,8 @@ export const transfer: TransferText = {
       delivered: "Klar",
     },
     status: {
-      waiting: (name: string) => `Väntar på att länken till ${name} ska öppnas`,
+      waiting: (name: string, again = false) =>
+        `Väntar på att länken till ${name} ska öppnas${again ? " igen" : ""}`,
       connecting: (name: string) => `Ansluter via länken till ${name}…`,
       offered: (name: string) => `Länken till ${name} har öppnats`,
       declined: (name: string) =>
@@ -338,8 +345,14 @@ export const transfer: TransferText = {
       delivered: (name: string) => `Levererat via länken till ${name}`,
       interrupted: (name: string) =>
         `Överföringen via länken till ${name} avbröts. Länken kan öppnas igen för att försöka på nytt.`,
+      interruptedMaybe: (atEnd: boolean, name: string) =>
+        `Överföringen via länken till ${name} avbröts${atEnd ? " i slutet" : ""}. Om det inte kom fram kan länken öppnas igen.`,
       failed: (name: string) =>
         `Det du skickade kom inte fram oskadat via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
+      unconfirmed: (name: string, channel?: string, posted = false) =>
+        `Det du skickade kan ha kommit fram, så fråga ${channel ? (posted ? `i ${channel}` : "den som länken är till för") : name} innan du skickar igen.`,
+      earlier: (name: string, channel?: string, posted = false) =>
+        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? (posted ? `i ${channel}` : "den som länken är till för") : name} innan du skickar igen.`,
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
       recipientOutdated: (name: string, channel?: string, posted = false) =>
@@ -396,7 +409,8 @@ export const transfer: TransferText = {
       closed:
         "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
       unposted: "Inte postad än",
-      waiting: (channel: string) => `Väntar på att någon i ${channel} öppnar den`,
+      waiting: (channel: string, again = false) =>
+        `Väntar på att någon i ${channel} öppnar den${again ? " igen" : ""}`,
       opened: (channel: string) => `Öppnad i ${channel}`,
       posted: (channel: string, time: string) => `Postad i ${channel} kl. ${time}`,
       lead: "delade något via Fidant:",
@@ -440,7 +454,7 @@ export const transfer: TransferText = {
         : "En fil är inte sparad än. Ladda ner den innan du stänger fliken.",
     noneLeft: "Inget kvar att ladda ner.",
     downloaded: "Nedladdad",
-    held: "Visas när du har kontrollerat vem som skickade det.",
+    held: "Visas inte, eftersom du inte har bekräftat vem som skickade det.",
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
       receive: "Ta emot",
@@ -618,7 +632,7 @@ export const transfer: TransferText = {
       },
       stopped: {
         title: "Du avbröt nedladdningen",
-        body: "Inget sparades, och avsändaren ser att det inte kom fram.",
+        body: "Inget sparades. Avsändaren kanske inte ser det, så berätta det för dem.",
       },
       connect: {
         title: "Det gick inte att ansluta till avsändarens enhet",
@@ -646,11 +660,11 @@ export const transfer: TransferText = {
       },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
+        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
-        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om avsändaren är ett jobb som har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Det kan vara samma jobb som har körts igen. Tryck på Vänta på en ny avsändare om du vill släppa in någon annan. Eller ta bort länken och gör en ny.",
       },
       senderLeft: {
         title: senderGone,
@@ -658,7 +672,7 @@ export const transfer: TransferText = {
       },
       requestSenderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
+        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
@@ -689,7 +703,9 @@ export const transfer: TransferText = {
     keepOpen: `Håll fliken öppen tills det har kommit fram. ${requestEnds}`,
     fingerprint: {
       label: "Nyckelns fingeravtryck (valfritt)",
-      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den. Klistra in det innan avsändaren svarar: utan det tar sidan emot ett svar med upp till 32 MiB filer direkt.",
+      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
+      helpTake:
+        "Klistra in det innan avsändaren svarar: utan det tar sidan emot ett svar med upp till 32 MiB filer direkt.",
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
@@ -705,9 +721,22 @@ export const transfer: TransferText = {
         `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
-      differed:
-        "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
+      differed: "Det de skickar hålls kvar.",
+      differedGone:
+        "Om samma avsändare kommer tillbaka hålls svaret kvar. Om någon annan ansluter får du välja här om de ska släppas in.",
+      differedMatch:
+        "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig, så det här hålls kvar.",
+      compareAgain: "Tryck på Jämför nummer för att jämföra igen.",
+      compareOrDecline: "Tryck på Jämför nummer för att jämföra igen, eller på Tacka nej.",
+      differedArriving:
+        "Det här hade redan börjat komma fram. Det hålls kvar tills du jämför numret igen och det stämmer. Om du valde var det ska sparas, öppna det inte innan dess.",
+      differedArrived: "Det här hålls kvar och kan inte släppas fram längre.",
+      differedTalk:
+        "Prata med avsändaren, som kan se det som levererat. Ta sedan bort den här länken och gör en ny.",
+      differedSaved: "Om du har sparat en fil från det, öppna den inte än.",
     },
+    declinedBody:
+      "Länken väntar inte på någon nu. Tryck på Vänta på en ny avsändare för att låta någon svara. Alla som har länken kan göra det, även den du tackade nej till. Om samma person kommer tillbaka, ta bort länken och skicka en ny bara till rätt person.",
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",
     bar: {
@@ -949,7 +978,7 @@ export const transfer: TransferText = {
     },
     first: "Skriv eller klistra in hemligheten först.",
     unsendable: (name: string) =>
-      `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
+      `Hemligheten skickades inte via länken till ${name} den här gången, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
     receivingTitle: "Öppnar hemligheten…",
     doneTitle: (secrets: number) => (secrets > 1 ? "Här är hemligheterna" : "Här är hemligheten"),
     textLabel: "Hemligheten",

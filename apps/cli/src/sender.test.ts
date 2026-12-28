@@ -345,6 +345,35 @@ test("a file that changes after the links are out stops hosting them, with one l
   assert.equal(h.sender.add("Cy"), undefined, "nobody can be added");
 });
 
+test("a file that changes once a link's delivery may have arrived is said without advice to run again", async () => {
+  const h = await start(false);
+  h.open();
+  const anna = h.sender.add("Anna");
+  assert.ok(anna);
+  const state = () => h.sender.state().recipients[0];
+  const until = async (done: () => unknown) => {
+    const deadline = performance.now() + 5000;
+    while (!done()) {
+      assert.ok(performance.now() < deadline, "never came");
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const secret = state()?.secret ?? "";
+  const first = await h.join(anna, ATTEMPT);
+  first.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo("direct"));
+  await until(() => state()?.endSent);
+  first.onClose?.("channel-closed");
+  await appendFile(join(dir, "file.txt"), " world");
+  const again = `${"B".repeat(21)}A`;
+  const second = await h.join(anna, again);
+  second.onOpen?.(acceptingChannel(secret, again, 1), openInfo("direct"));
+  await until(() => state()?.locked);
+  assert.deepEqual(
+    h.logs.filter((line) => line.startsWith("A file changed")),
+    [FILE_LOST_LINE.replace("; run the CLI again", "")],
+  );
+});
+
 test("close aborts the checksum without calling the file lost", async () => {
   const h = await start(false);
   h.open();

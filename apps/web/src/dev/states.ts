@@ -97,7 +97,11 @@ const OPEN = [joined(), on("channel-open"), path("direct")];
 const SENDING = [...OPEN, on("accepted"), progress(SIZE * 0.4)];
 const DELIVERED = [...SENDING, receipt(true)];
 const RELAYED = [joined(), on("channel-open"), path("relay"), on("accepted"), receipt(true)];
-const DIFFERS = [joined(), on("channel-open"), on("check-differs")];
+const differs = (attempt = ATTEMPT) => [
+  joined(true, attempt),
+  on("channel-open"),
+  on("check-differs"),
+];
 
 const links = new Map<string, Link>();
 
@@ -304,10 +308,50 @@ const SEVERAL: Field[] = [
 ];
 const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
 /** A link's state among others. */
+const SEVERAL_RECEIVED: View = {
+  s: "done",
+  offer: BUNDLE_OFFER,
+  blob: undefined,
+  sha256: SHA256,
+  items: [
+    {
+      label: "Signed contract",
+      kind: "file",
+      name: FILE.name,
+      type: FILE.type,
+      size: SIZE,
+      blob: new Blob([]),
+    },
+    {
+      label: "API key",
+      kind: "text",
+      name: "",
+      type: "",
+      size: SECRET.length,
+      blob: new Blob([SECRET]),
+    },
+    {
+      label: "Plan",
+      kind: "choice",
+      name: "",
+      type: "",
+      size: "Medium".length,
+      blob: new Blob(["Medium"]),
+    },
+  ],
+};
 const ONE = {
+  answers: { view: SEVERAL_RECEIVED },
   waiting: { view: WAITING },
   receiving: { view: { s: "receiving", offer: BUNDLE_OFFER, bytes: SIZE * 0.4, left: 12 } },
-  number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER },
+  number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER, sender: FINGERPRINT },
+  differs: {
+    number: NUMBER,
+    said: false,
+    lastCheck: "differed",
+    typed: FINGERPRINT,
+    sender: FINGERPRINT,
+  },
   unsaved: { view: arrivedFile() },
   done: { view: arrivedFile(true) },
   failed: { view: { s: "refused", problem: "senderLeft" } },
@@ -504,7 +548,7 @@ export const STATES: readonly DevState[] = [
         name: "Could not connect, no relay up",
         steps: [joined(false), on("stalled"), on("timeout")],
       },
-      { name: "Numbers differed", check: true, steps: DIFFERS },
+      { name: "Numbers differed", check: true, steps: differs() },
       {
         name: "Number not confirmed in time",
         check: true,
@@ -513,11 +557,95 @@ export const STATES: readonly DevState[] = [
       {
         name: "Check failed too often",
         check: true,
-        steps: [...DIFFERS, ...DIFFERS, ...DIFFERS, ...DIFFERS, ...DIFFERS],
+        steps: ["1", "2", "3", "4", "5"].flatMap(differs),
       },
       { name: "This page is older", steps: [joined(), outdated("sender")] },
       { name: "Their page is older", steps: [joined(), outdated("recipient")] },
     ]),
+  ),
+  send(2, "Numbers differed", () => sending([{ name: "Anna", check: true, steps: differs() }])),
+  send(2, "Numbers differed, opened again", () =>
+    sending([{ name: "Anna", check: true, steps: [...differs(), joined(true, "again")] }]),
+  ),
+  send(2, "Numbers differed, new number", () =>
+    sending(
+      [
+        {
+          name: "Anna",
+          check: true,
+          steps: [...differs(), joined(true, "again"), on("channel-open")],
+        },
+      ],
+      {},
+      false,
+    ),
+  ),
+  send(2, "Check cut off", () =>
+    sending([{ name: "Anna", check: true, steps: [joined(), on("channel-open"), on("dropped")] }]),
+  ),
+  send(2, "Check cut off, opened again", () =>
+    sending([
+      {
+        name: "Anna",
+        check: true,
+        steps: [joined(), on("channel-open"), on("dropped"), joined(true, "again")],
+      },
+    ]),
+  ),
+  send(2, "May have arrived", () =>
+    sending([{ name: "Anna", steps: [...SENDING, on("end-sent"), on("dropped")] }]),
+  ),
+  send(2, "May have arrived, waiting again", () =>
+    sending([
+      {
+        name: "Anna",
+        steps: [
+          ...SENDING,
+          on("end-sent"),
+          on("dropped"),
+          joined(true, "again"),
+          on("channel-open"),
+          on("dropped"),
+        ],
+      },
+    ]),
+  ),
+  send(2, "May have arrived, three links", () =>
+    sending([
+      { name: "Anna", steps: [...SENDING, on("end-sent"), on("dropped")] },
+      { name: "Erik", steps: DELIVERED },
+      {
+        name: "Sara",
+        steps: [
+          ...SENDING,
+          on("end-sent"),
+          on("dropped"),
+          joined(true, "again"),
+          on("channel-open"),
+          on("dropped"),
+        ],
+      },
+    ]),
+  ),
+  send(2, "May have arrived, then numbers differed", () =>
+    sending([
+      {
+        name: "Anna",
+        check: true,
+        steps: [
+          joined(),
+          on("channel-open"),
+          on("checked"),
+          on("accepted"),
+          on("end-sent"),
+          on("dropped"),
+          ...differs("again"),
+        ],
+      },
+    ]),
+  ),
+  send(2, "Numbers differed five times", () =>
+    sending([{ name: "Anna", check: true, steps: ["1", "2", "3", "4", "5"].flatMap(differs) }]),
   ),
   send(2, "Every email status", () =>
     sending(
@@ -724,6 +852,28 @@ export const STATES: readonly DevState[] = [
   ask(3, "Two links", { view: WAITING, links: 2 }),
   ask(3, "Two links, one receiving", { each: [ONE.waiting, ONE.receiving] }),
   ask(3, "Two links, a safety number to compare", { each: [ONE.waiting, ONE.number] }),
+  ask(3, "A safety number to compare after one that differed", {
+    each: [{ ...ONE.number, lastCheck: "differed" }],
+  }),
+  ask(3, "A safety number to compare after one that was cut off", {
+    each: [{ ...ONE.number, lastCheck: "cut" }],
+  }),
+  ask(3, "A safety number that differs, a fingerprint that matches", {
+    each: [{ ...ONE.number, ...ONE.differs }],
+  }),
+  ask(4, "A safety number that differs, declined", {
+    each: [{ ...ONE.differs, view: { s: "declined" }, typed: "", number: "" }],
+  }),
+  ask(3, "A safety number that differs, its sender gone", {
+    each: [{ ...ONE.differs, view: WAITING, typed: "", number: "" }],
+  }),
+  ask(4, "A safety number that differs, already arriving", {
+    each: [{ ...ONE.receiving, ...ONE.differs }],
+  }),
+  ask(4, "A safety number that differs, arrived", {
+    each: [{ ...ONE.answers, ...ONE.differs, number: "" }],
+    fields: SEVERAL,
+  }),
   ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
   ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),
   ask(3, "Two links, a reply held back", { each: [ONE.waiting, ONE.held] }),
@@ -768,38 +918,7 @@ export const STATES: readonly DevState[] = [
     fields: SEVERAL,
   }),
   ask(4, "Several, received", {
-    view: {
-      s: "done",
-      offer: BUNDLE_OFFER,
-      blob: undefined,
-      sha256: SHA256,
-      items: [
-        {
-          label: "Signed contract",
-          kind: "file",
-          name: FILE.name,
-          type: FILE.type,
-          size: SIZE,
-          blob: new Blob([]),
-        },
-        {
-          label: "API key",
-          kind: "text",
-          name: "",
-          type: "",
-          size: SECRET.length,
-          blob: new Blob([SECRET]),
-        },
-        {
-          label: "Plan",
-          kind: "choice",
-          name: "",
-          type: "",
-          size: "Medium".length,
-          blob: new Blob(["Medium"]),
-        },
-      ],
-    },
+    view: SEVERAL_RECEIVED,
     path: "direct",
     fields: SEVERAL,
   }),

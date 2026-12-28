@@ -70,6 +70,7 @@ import {
   type DoneItem,
   doneTitle,
   type HeadingTag,
+  holdsBack,
   holdsUnsaved,
   type LinkPage,
   losesOnLeave,
@@ -548,7 +549,20 @@ export function ReceivePage({
           settle([]);
           return;
         }
+        const ask = () => {
+          state.save = pick;
+          setView({
+            s: "save",
+            offer: item,
+            ...(folder ? { folder: true } : !one && { file: file.name }),
+          });
+        };
         const pick = () => {
+          // The number was said to differ since Receive (decision 0245).
+          if (holdRef.current) {
+            ask();
+            return;
+          }
           state.save = undefined;
           // First thing: the save dialog or folder picker needs the click's activation.
           const pending = folder
@@ -572,12 +586,7 @@ export function ReceivePage({
                 return;
               }
               if (isPickerLapsed(error) || isPickerCancel(error)) {
-                state.save = pick;
-                setView({
-                  s: "save",
-                  offer: item,
-                  ...(folder ? { folder: true } : !one && { file: file.name }),
-                });
+                ask();
               } else {
                 signal.removeEventListener("abort", end);
                 reject(error);
@@ -670,7 +679,7 @@ export function ReceivePage({
             resolve(sink);
           };
           // A one-to-one answer under the cap is taken without a click, once neither a typed
-          // fingerprint nor an unconfirmed safety number holds it (decisions 0120 and 0121).
+          // fingerprint nor a safety number holds it (decisions 0120, 0121 and 0245).
           if (oneToOne && takesOffer(oneToOne.fields, received)) {
             state.unasked = true;
             if (!holdRef.current) {
@@ -770,11 +779,16 @@ export function ReceivePage({
 
   // Each step replaces the button that had focus, so focus moves to the new step's heading.
   const firstView = useRef(true);
+  // Set by Wait for a new sender until a reply comes or the wait ends: the heading that takes focus may already say Connecting.
+  const [waitsAgain, setWaitsAgain] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   // The next view comes from a button the user pressed here, so it takes focus wherever focus is,
   // such as the request card's fingerprint field outside `root`.
   const userStep = useRef(false);
   useEffect(() => {
+    if (view.s !== "connecting") {
+      setWaitsAgain(false);
+    }
     // A group's views change by themselves, so focus stays where its user left it.
     if (firstView.current || group) {
       firstView.current = false;
@@ -790,15 +804,22 @@ export function ReceivePage({
       return;
     }
     const words = t.receive.notify;
+    const held = holdsBack({ view, held: holdFile });
     if (view.s === "done") {
       const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
       const files = kinds.filter((item) => item.kind === "file").length;
       trace({ t: "received", files, secrets: kinds.length - files });
       const unsaved = unsavedFiles(view);
       notify(
-        doneTitle(t, view),
-        unsaved > 0 ? words.unsavedBody(unsaved) : words.doneBody(secretsAlone(view)),
+        doneTitle(t, view, holdFile),
+        held
+          ? words.stoppedBody
+          : unsaved > 0
+            ? words.unsavedBody(unsaved)
+            : words.doneBody(secretsAlone(view)),
       );
+    } else if (held) {
+      notify(t.request.bar.held, words.stoppedBody);
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
     } else if (view.s === "save") {
@@ -926,6 +947,7 @@ export function ReceivePage({
   const emailed = link?.mark !== undefined;
 
   const onWaitAgain = () => {
+    setWaitsAgain(true);
     // A new sender never continues another sender's file.
     controllerRef.current?.unpin();
     startAgain();
@@ -960,7 +982,16 @@ export function ReceivePage({
       );
       break;
     case "save":
-      body = <SaveStep {...file} view={view} picking={picking} onSave={onSave} onStop={onStop} />;
+      body = (
+        <SaveStep
+          {...file}
+          view={view}
+          holdFile={holdFile}
+          picking={picking}
+          onSave={onSave}
+          onStop={onStop}
+        />
+      );
       break;
     case "receiving":
       body = <ReceivingStep {...file} view={view} />;
@@ -969,7 +1000,13 @@ export function ReceivePage({
       body = <DoneStep {...file} view={view} holdFile={holdFile} setView={setView} />;
       break;
     case "declined":
-      body = <DeclinedStep heading={Heading} onShowAgain={startAgain} />;
+      body = (
+        <DeclinedStep
+          heading={Heading}
+          onShowAgain={startAgain}
+          onWaitAgain={request && onWaitAgain}
+        />
+      );
       break;
     case "failed":
       body = (
@@ -991,6 +1028,7 @@ export function ReceivePage({
           check={false}
           sent={view.s === "receiving" ? share(view.bytes, view.offer.size) : 0}
           stopped={view.s === "declined" ? "opened" : undefined}
+          held={holdsBack({ view, held: holdFile })}
         />
       )}
       {/* A new key per step makes its heading a new node, so moving focus there is announced. */}
@@ -1001,6 +1039,7 @@ export function ReceivePage({
           elsewhere on the page. A group card's count line says it there. */}
       {oneToOne && (
         <p class="sr-only" role="status">
+          {waitsAgain && view.s === "connecting" && t.receive.waiting.title}
           {"offer" in view &&
             t.request.reply[view.s === "save" ? "offer" : view.s](
               view.offer.from || t.common.sender,

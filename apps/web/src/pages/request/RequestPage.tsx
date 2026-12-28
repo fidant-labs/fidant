@@ -14,7 +14,8 @@ import {
   MAX_SUBMISSIONS,
 } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
-import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
+import { answerCheck, askAnew, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
+import type { LastCheck } from "@fidant/transfer/sender-state";
 import { serverWatch } from "@fidant/transfer/server-watch";
 import {
   useCallback,
@@ -46,13 +47,13 @@ import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
 import { askAtTap } from "../../lib/wake-lock.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import type { LinkPage } from "../receive/view.ts";
+import { holdsBack, type LinkPage } from "../receive/view.ts";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { answering, MAX_REQUEST_LINKS, TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
-import { type BarLink, holdsBack, linkTraces, requestBar } from "./request-bar.ts";
+import { type BarLink, linkTraces, requestBar, waits } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -79,8 +80,8 @@ export type RequestPreview = ReceivePreview & {
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
   lostServer?: boolean;
-  /** Each link in a state of its own, with the safety number it asks to compare, in place of `links`. */
-  each?: (RequestPreview & { number?: string })[];
+  /** Each link in a state of its own, with the safety number it asks to compare (empty once its connection ended), whether the requester answered it and why one before wasn't confirmed, in place of `links`. */
+  each?: (RequestPreview & { number?: string; said?: boolean; lastCheck?: LastCheck })[];
 };
 
 /** `all` with `key` set, or without it once `value` is undefined. */
@@ -167,6 +168,14 @@ export function RequestPage({
     (link: number, key: string, number: string | undefined) =>
       setChecks((all) => {
         const next = numberCheck(all[link], key, number);
+        return next === all[link] ? all : { ...all, [link]: next };
+      }),
+    [],
+  );
+  const onUnpinned = useCallback(
+    (link: number) =>
+      setChecks((all) => {
+        const next = askAnew(all[link]);
         return next === all[link] ? all : { ...all, [link]: next };
       }),
     [],
@@ -282,9 +291,17 @@ export function RequestPage({
     );
     setChecks(
       Object.fromEntries(
-        (preview.each ?? []).map(({ number }, i) => [
+        (preview.each ?? []).map(({ number, said, lastCheck }, i) => [
           i,
-          number ? { key: "preview", number, said: undefined, later: true } : undefined,
+          number !== undefined
+            ? {
+                key: "preview",
+                number: number || undefined,
+                said,
+                later: said === undefined,
+                ...(lastCheck && { lastCheck }),
+              }
+            : undefined,
         ]),
       ),
     );
@@ -449,6 +466,7 @@ export function RequestPage({
     };
   });
   const bar = requestBar(t, barLinks);
+  const waiting = barLinks.filter(waits);
   const asks = bar?.link;
   const barSub = asks ? (
     <>
@@ -475,7 +493,7 @@ export function RequestPage({
     const find = (part: string) => card?.querySelector<HTMLElement>(part);
     const held = pages.some(holdsBack);
     const part =
-      (held && !compare && find("[id$='-result']:not(:empty)")) ||
+      (held && !compare && find("[data-holds]")) ||
       ((held || compare) && find("[data-status]:not(:empty)")) ||
       find("[role=alert] h2") ||
       find("h2, h3") ||
@@ -623,6 +641,7 @@ export function RequestPage({
                 onTab={onTab}
                 server={server}
                 onNumber={onNumber}
+                onUnpinned={onUnpinned}
                 onCompare={(key) => changeCheck(key, { said: undefined, later: false })}
                 onStatus={report}
                 onBar={onBar}
@@ -651,9 +670,11 @@ export function RequestPage({
               </p>
             </StepActions>
           ) : (
-            <Hint class="mt-3 mb-0">
-              {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
-            </Hint>
+            waiting.length > 0 && (
+              <Hint class="mt-3 mb-0">
+                {waiting.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
+              </Hint>
+            )
           )}
         </Step>
       )}
@@ -661,7 +682,15 @@ export function RequestPage({
         items={links.flatMap((link) => {
           const check = checks[link.key];
           return check?.number !== undefined && check.said === undefined
-            ? [{ id: checkId(link.key), name: link.name, number: check.number, later: check.later }]
+            ? [
+                {
+                  id: checkId(link.key),
+                  name: link.name,
+                  number: check.number,
+                  later: check.later,
+                  mismatched: check.lastCheck === "differed",
+                },
+              ]
             : [];
         })}
         onAnswer={(checkKey, same, number) => {

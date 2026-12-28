@@ -15,7 +15,7 @@ export type LinkStep = (typeof STEPS)[number];
  * receiving step filling up as the file goes. Opened covers connecting and the offer, which follow
  * each other within seconds; with a safety number the check comes first, so connecting counts as
  * checking there. A link that stopped on the way is red up to where it stopped; any other failed
- * link can be opened again, so it is back at waiting. Hidden from screen readers: the status sentence and the progress element
+ * link can be opened again, so it is back at waiting. Nothing is green while the reply is held. Hidden from screen readers: the status sentence and the progress element
  * under it say the same. On a phone only the current step's name fits.
  */
 export function LinkSteps({
@@ -24,6 +24,7 @@ export function LinkSteps({
   sent,
   stopped,
   names,
+  held = false,
 }: {
   status: RecipientStatus;
   check: boolean;
@@ -33,11 +34,13 @@ export function LinkSteps({
   sent: number;
   /** Names that replace the default ones, as on the submit page. */
   names?: Partial<Record<LinkStep, ComponentChildren>>;
+  /** The request page holds the reply back. */
+  held?: boolean;
 }) {
   const { t } = useI18n();
   const steps = STEPS.filter((step) => check || step !== "checking");
   // Green as the bottom bar is once every link has delivered.
-  const green = "bg-emerald-600";
+  const green = held ? "bg-primary" : "bg-emerald-600";
   const done = status === "delivered";
   const now: LinkStep =
     stopped ??

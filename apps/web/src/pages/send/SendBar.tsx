@@ -19,7 +19,7 @@ export function SendBarRow({
   status: TransferStatus;
   /** The open step, shown before the first link. */
   stepText: string;
-  /** How many links have delivered. */
+  /** How many links have delivered, and how many may have. */
   sendingText: string;
   notifyMe: NotifyMeState;
   onNewSend(): void;

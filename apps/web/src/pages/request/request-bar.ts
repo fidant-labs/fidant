@@ -4,7 +4,7 @@ import type { NamedLogs } from "../../components/TraceDrawer.tsx";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { createTraceLog } from "../../lib/trace-log.ts";
-import { barOf, holdsUnsaved, type LinkPage } from "../receive/view.ts";
+import { barOf, holdsBack, holdsUnsaved, type LinkPage } from "../receive/view.ts";
 
 export type BarLink = {
   key: number;
@@ -20,19 +20,16 @@ export type BarLink = {
   pages: readonly LinkPage[];
 };
 
-/** Whether the page holds back a reply: an offer, a text, or a file that may not be saved. */
-export const holdsBack = ({ view, held }: LinkPage): boolean =>
-  held &&
-  (view.s === "offer" ||
-    (view.s === "done" &&
-      (view.blob !== undefined || view.items?.some(({ blob, saved }) => blob && !saved) === true)));
+/** Whether the link still needs the tab: it isn't done, and no Decline has ended its wait (decision 0247). */
+export const waits = ({ done, pages }: BarLink): boolean =>
+  !done && !pages.some(({ view }) => view.s === "declined");
 
 /** What a link may need the person for, the most pressing first: each gives the bar's words, or undefined. */
 const NEEDS: readonly ((t: TransferText, link: BarLink) => string | undefined)[] = [
   (t, { compare }) => (compare ? t.receive.bar.check : undefined),
   (t, { pages }) => {
     const asking = pages.find(
-      (page) => page.view.s === "save" || (page.view.s === "offer" && !page.held),
+      (page) => (page.view.s === "save" || page.view.s === "offer") && !page.held,
     );
     return asking && barOf(t, asking.view).main;
   },
@@ -70,15 +67,17 @@ export function requestBar(t: TransferText, links: readonly BarLink[]) {
   ).length;
   const done = count === links.length;
   const counted = t.request.bar.count(count, links.length);
-  const bars = links.map(({ pages }) => pages.map(({ view }) => barOf(t, view)));
+  const bars = links.map(({ pages }) => pages.map(({ view, held }) => barOf(t, view, held)));
   const gone = links.map((link, i) =>
-    link.done ? 1 : Math.max(0, ...(bars[i] ?? []).map(({ progress }) => progress)),
+    link.done && !link.pages.some(holdsBack)
+      ? 1
+      : Math.max(0, ...(bars[i] ?? []).map(({ progress }) => progress)),
   );
   // A group may have stopped with nothing received, so it says nothing was checked.
   const checked = links.some(({ group }) => group) ? undefined : t.receive.bar.checked;
   return {
     main: first?.main ?? (done ? t.request.bar.done : counted),
-    sub: first ? counted : done ? checked : keepOpen(t),
+    sub: first ? counted : done ? checked : links.some(waits) ? keepOpen(t) : undefined,
     done,
     waiting: !first && bars.flat().some(({ waiting }) => waiting),
     progress: gone.reduce((sum, each) => sum + each, 0) / links.length,
