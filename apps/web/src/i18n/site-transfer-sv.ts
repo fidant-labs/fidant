@@ -356,10 +356,10 @@ export const transfer: TransferText = {
         `Överföringen via länken till ${name} avbröts${atEnd ? " i slutet" : ""}. Om det inte kom fram kan länken öppnas igen.`,
       failed: (name: string) =>
         `Det du skickade kom inte fram oskadat via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      unconfirmed: (name: string, channel?: string) =>
-        `Det du skickade kan ha kommit fram, så fråga ${channel ? `i ${channel}` : name} innan du skickar igen.`,
-      earlier: (name: string, channel?: string) =>
-        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? `i ${channel}` : name} innan du skickar igen.`,
+      unconfirmed: (name: string, channel?: string, posted = false) =>
+        `Det du skickade kan ha kommit fram, så fråga ${channel ? (posted ? `i ${channel}` : "den som länken är till för") : name} innan du skickar igen.`,
+      earlier: (name: string, channel?: string, posted = false) =>
+        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? (posted ? `i ${channel}` : "den som länken är till för") : name} innan du skickar igen.`,
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
       recipientOutdated: (name: string, channel?: string, posted = false) =>

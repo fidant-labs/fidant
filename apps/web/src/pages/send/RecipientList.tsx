@@ -452,7 +452,12 @@ function RecipientRow({
           )}
         </p>
         <p class="mt-2 mb-0 text-[0.9rem] wrap-anywhere empty:sr-only" role="status">
-          {arrival && t.send.status[arrival === "now" ? "unconfirmed" : "earlier"](name, channel)}
+          {arrival &&
+            t.send.status[arrival === "now" ? "unconfirmed" : "earlier"](
+              name,
+              channel,
+              postState === "posted",
+            )}
         </p>
         <p
           ref={statusRef}
