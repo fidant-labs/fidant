@@ -3,8 +3,14 @@ import { type TestContext, test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { answerClosed } from "./closed-link.ts";
 import { deriveSignalKey, openSignal } from "./keys.ts";
-import { closedMarker } from "./peer-signal.ts";
-import { createRequest, joinRequest, parseRequestLink, type RequestTarget } from "./request.ts";
+import {
+  answerMark,
+  answerOf,
+  createRequest,
+  joinRequest,
+  parseRequestLink,
+  type RequestTarget,
+} from "./request.ts";
 import type { connectSignaling, SignalingClient } from "./signaling-client.ts";
 
 // The tests mock `setTimeout`, and WebCrypto takes real time.
@@ -52,7 +58,8 @@ async function closedLink(t: TestContext) {
     return client;
   };
   const request = await createRequest("https://fidant.test");
-  const stop = answerClosed({ request, signalingUrl: "", relayUrls: undefined, connect });
+  const listed = new Map<string, string>();
+  const stop = answerClosed({ request, listed, signalingUrl: "", relayUrls: undefined, connect });
   const last = () => sockets.at(-1) as Socket;
   /** Opens the last socket and returns the attempt of the join it sent. */
   const joined = () => {
@@ -90,22 +97,37 @@ async function closedLink(t: TestContext) {
     }
     return undefined;
   };
-  return { request, sockets, last, stop, joined, sender, pair, key, answer };
+  return { request, listed, sockets, last, stop, joined, sender, pair, key, answer };
 }
 
-test("each late sender gets the closed marker under its own key, and nobody else can open it", async (t) => {
+test("each late sender gets the closed marker under its own key with its own answer named, and nobody else can open it", async (t) => {
   const h = await closedLink(t);
   const { linkId } = h.request;
+  const answer = answerOf(new Uint8Array(32).fill(7), "Å".repeat(100));
+  // The first has an answer here, and the second has none while the first's is still listed.
   for (let i = 0; i < 2; i += 1) {
     const attempt = h.joined();
     h.pair(attempt);
     const [sender, stranger] = [await h.sender(), await h.sender()];
+    if (i === 0) {
+      h.listed.set(sender.jobKey, answer);
+    }
     h.key(sender);
     const data = await h.answer();
     assert.ok(data);
     const open = async (target: RequestTarget, at = attempt) =>
       openSignal(await deriveSignalKey(target.link.secret, linkId), linkId, at, "r", data);
-    assert.deepEqual(await open(sender), closedMarker());
+    assert.deepEqual(await open(sender), {
+      kind: "ice",
+      candidate: {
+        candidate: "",
+        sdpMid: answerMark(i === 0 ? answer : ""),
+        sdpMLineIndex: null,
+        // A sender since decision 0227 goes by this and the empty candidate alone.
+        usernameFragment: "fidant-closed",
+      },
+    });
+    assert.equal(data.length, 243, "our server sees one length, with an answer or without");
     await assert.rejects(open(stranger));
     await assert.rejects(open(sender, "A".repeat(22)));
 

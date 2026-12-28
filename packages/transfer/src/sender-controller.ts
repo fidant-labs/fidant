@@ -53,7 +53,7 @@ import { type Field, UnknownFieldKindError } from "./form.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { createLink, createLinkId } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
-import { type RequestTarget, sendJobKey } from "./request.ts";
+import { answerMark, answerOf, type RequestTarget, sendJobKey } from "./request.ts";
 import { type FileSource, type SendPayload, sendFile } from "./send-file.ts";
 import {
   armedLinks,
@@ -492,9 +492,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
       onRelayAdded: () => emit({ type: "relay-added", linkId }),
       // Only a request's page may close a link: any recipient of a send link has its key.
       ...(recipient.jobKey !== undefined && {
-        onLinkClosed() {
+        onLinkClosed(answer) {
           if (connections.get(linkId) === connection) {
-            dispatch({ type: "closed", linkId });
+            dispatch({ type: "closed", linkId, has: answer === sent.get(linkId) });
           }
         },
       }),
@@ -536,6 +536,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
           return;
         }
         dispatch({ type: "channel-open", linkId });
+        /** What `onForm` answered. */
+        let formed: SenderPayload | undefined;
         const answer = onForm
           ? {
               form: (
@@ -553,7 +555,14 @@ export function createSenderController(options: SenderControllerOptions): Sender
                     }
                   });
                 }
-                return onForm(linkId, fields, signal, group, from);
+                const filled = onForm(linkId, fields, signal, group, from);
+                void filled.then(
+                  (own) => {
+                    formed = own;
+                  },
+                  () => {},
+                );
+                return filled;
               },
             }
           : payload && {
@@ -601,7 +610,16 @@ export function createSenderController(options: SenderControllerOptions): Sender
           }),
           onAccepted: (offset) => dispatch({ type: "accepted", linkId, resumed: offset > 0 }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
-          onEndSent: () => dispatch({ type: "end-sent", linkId }),
+          onEndSent: () => {
+            dispatch({ type: "end-sent", linkId });
+            const own = formed;
+            void own?.sha256.then((sha256) => {
+              // The link can be removed and added again by now.
+              if (connections.get(linkId) === connection) {
+                sent.set(linkId, answerMark(answerOf(sha256, own.from)));
+              }
+            });
+          },
         }).then(
           async (result) => {
             if (result.type === "receipt") {
@@ -728,6 +746,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
     }
   };
 
+  /** Names what went out whole last on each request link (`answerMark`), for a closed marker to match (decision 0236). */
+  const sent = new Map<string, string>();
   const isUsedUp = (linkId: string) => (offers.get(linkId) ?? 0) >= CHECK_ATTEMPTS;
 
   const hosting = (s: SenderState) => `${hostedLinks(s)} ${turnLinks(s)}`;
@@ -988,6 +1008,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       if (recipient && tookDetour(recipient)) {
         detours.add(linkId);
       }
+      sent.delete(linkId);
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
       dispatch({ type: "remove", linkId });
     },

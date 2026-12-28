@@ -29,8 +29,9 @@
 //   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
 //   is given (0132). With --group it collects files from many senders on the one link (0128), and
 //   each --file adds a labelled file to what the link asks for (0134). With --secret it asks for a
-//   secret text, and shows it when stdout is a terminal and no folder is named (0143). --from
-//   gives the requester's name, which the sender sees (0145).
+//   secret text, and shows it when stdout is a terminal and no folder is named (0143). --text,
+//   --choice and --multi-choice add labelled texts and picks, shown or saved the same way (0232).
+//   --from gives the requester's name, which the sender sees (0145).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
@@ -38,7 +39,7 @@ import { basename, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 import { MAX_GROUP_FILES_BYTES, MAX_ITEMS } from "@fidant/transfer/bundle";
-import { type Field, formFits, isLabel, MAX_FIELDS, MAX_LABEL_LENGTH } from "@fidant/transfer/form";
+import { formFits, MAX_FIELDS } from "@fidant/transfer/form";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
@@ -47,7 +48,16 @@ import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
 import { isForeground } from "./foreground.ts";
+import {
+  FIELD_FLAGS,
+  fieldsFrom,
+  isFieldFlag,
+  looksLikeTemplate,
+  readTemplateLink,
+  templateLines,
+} from "./form-flags.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
+import { otherSite } from "./other-site.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecrets, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
 import { parseSize } from "./send-words.ts";
@@ -82,6 +92,10 @@ const OPTIONS = {
   "max-size": { type: "string" },
   "stop-after": { type: "string" },
   file: { type: "string", multiple: true },
+  text: { type: "string", multiple: true },
+  choice: { type: "string", multiple: true },
+  "multi-choice": { type: "string", multiple: true },
+  template: { type: "string" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
@@ -97,19 +111,20 @@ const RECEIVE_OPTIONS = {
   version: OPTIONS.version,
 };
 
+const { tokens } = parseArgs({
+  args: process.argv.slice(2),
+  options: OPTIONS,
+  allowPositionals: true,
+  strict: false,
+  tokens: true,
+});
+
 /**
  * Where the command is among the arguments: the first that is no option or option value,
  * before any `--`, so options may come before it, as with git. -1 for bare fidant, which is
  * short for send (FID-736).
  */
 const commandAt = (() => {
-  const { tokens } = parseArgs({
-    args: process.argv.slice(2),
-    options: OPTIONS,
-    allowPositionals: true,
-    strict: false,
-    tokens: true,
-  });
   const first = tokens.find((token) => token.kind !== "option");
   return first?.kind === "positional" && (commands as readonly string[]).includes(first.value)
     ? first.index
@@ -176,8 +191,8 @@ Commands:
   send <file>...          Send files, with --secret a secret text, or both
   receive [<folder>]      Receive from a send link, pasted at a prompt or
                           piped in
-  request [<folder>]      Make a request link for a file, or with --secret for
-                          a secret text
+  request [<folder>]      Make a request link for files, texts or picks from a
+                          list
   submit <link> <file>... Send to the page that made this request link
   browser <file>          Open Fidant's send page with the file chosen
 
@@ -263,28 +278,47 @@ replacing a file. In a terminal it shows the sender's key fingerprint and
 asks before it saves. Prints the saved file's path once its checksum
 matched. With --secret it asks for a secret text instead.
 
+To ask for up to ${MAX_FIELDS} things in one form, give a label for each with the
+first four options, in the order the sender should see them. All of them
+are kept or none. Each prints as label<TAB>path. In a terminal, with no
+folder named, texts and picks are shown instead of saved. For example:
+  fidant request --file "Menu receipt" --text "Allergies" --choice "Size
+  Small
+  Large" inbox
+
 Options:
   --file <label>       Ask for a file under this label, which the sender sees:
-                       a label, not a path. Repeat for up to ${MAX_FIELDS} files, saved
-                       only together: --file "Signed contract" --file "ID"
-                       Each saved file then prints as label<TAB>path
+                       a label, not a path, like --file "Signed contract"
+  --text <label>       Ask for a text, saved as <label>.txt
+  --choice <field>     Ask for one pick from a list: the label on the first
+                       line and an option on each line after it, all in one
+                       pair of quotes. The pick is saved as <label>.txt
+  --multi-choice <field>
+                       The same, but the sender may pick several
+  --template <link>    Ask for what a template link holds instead, in quotes.
+                       A terminal shows its fields before the request link.
+                       For a group's template, add --group too
   --from <name>        Your name, shown to the sender (not verified)
   --check              Show a safety number that the sender sees too, and
                        go on only once you confirm they match. Needs a
                        terminal. Not with --group
-  --group              Collect files from many senders on the one link, up to
-                       32 MiB each time, until --wait runs out, the link is
-                       full or you stop it. Never asks before it saves
+  --group              Collect from many senders on the one link, up to 32 MiB
+                       of files each time, until --wait runs out, the link is
+                       full or you stop it. Never asks before it saves.
+                       When texts and picks matter, name a folder: one that
+                       is only shown can be pushed out of the terminal
   --stop-after <n>     With --group, close the link after this many
-                       submissions, from 1 to ${MAX_SUBMISSIONS} (default ${MAX_SUBMISSIONS})
+                       submissions, from 1 to ${MAX_SUBMISSIONS} (default ${MAX_SUBMISSIONS}, or the
+                       template's number)
   --secret             Ask for a secret text. In a terminal, with no folder
                        named, it shows the secret and saves nothing.
                        Otherwise it saves the secret as secret.txt.
-                       Not with --file
+                       Not with the first five options
   --max-size <size>    Refuse more than this, all files together: a number
                        and B, kB, MB, GB or TB, like 500MB (1 kB is
                        1000 B). With --group, for each submission, at most
-                       33.5MB. Not with --secret
+                       33.5MB. Texts and picks don't count, and a request
+                       without a file doesn't take it
   -y, --no-interactive Save or show without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
@@ -531,24 +565,49 @@ async function requestCommand(): Promise<never> {
     // 0136 point 6.
     usageError("--max-size can't be used with --secret: a secret is at most 32 KiB.");
   }
-  if (values.secret && values.file) {
-    // A form of files and texts is FID-834.
-    usageError("--secret can't be used with --file: ask for a secret or for files.");
-  }
-  if (positionals.length > 1) {
-    usageError(`name one folder.\n\n${shortUsage("request")}`);
-  }
-  // Trimmed as the page trims them. No message shows a label (0134 point 2).
-  const fields = values.file?.map((label): Field => ({ kind: "file", label: label.trim() }));
-  if (fields && fields.length > MAX_FIELDS) {
+  // In the order of the command line, across the kinds (0232 point 2).
+  const flags = tokens.flatMap((token) =>
+    token.kind === "option" && isFieldFlag(token.name)
+      ? [{ name: token.name, value: token.value ?? "" }]
+      : [],
+  );
+  if (values.secret && flags.length > 0) {
     usageError(
-      `a request takes at most ${MAX_FIELDS} fields: give --file at most ${MAX_FIELDS} times.`,
+      `--secret can't be used with --${flags[0]?.name}: to ask for a secret beside other things, or under a label of its own, use --text.`,
     );
   }
-  const bad = fields?.findIndex((field) => !isLabel(field.label)) ?? -1;
-  if (bad !== -1) {
+  if (values.template !== undefined && (values.secret || flags.length > 0)) {
     usageError(
-      `--file ${bad + 1} isn't a label the form can show: use 1 to ${MAX_LABEL_LENGTH} ordinary characters.`,
+      `--template can't be used with --${values.secret ? "secret" : flags[0]?.name}: the template says what to ask for.`,
+    );
+  }
+  // No message shows a label or an option (0134 point 2, 0232 point 9).
+  const read = values.template === undefined ? undefined : readTemplateLink(values.template);
+  if (read && "problem" in read) {
+    usageError(read.problem);
+  }
+  const template = read?.template;
+  if (template?.group && !values.group) {
+    // 0233 point 4: --group saves without asking, so the template doesn't turn it on.
+    usageError(
+      "this template is for a group: anyone with the link can submit, and the CLI saves what they send without asking. Add --group to go on.",
+    );
+  }
+  const form = template ?? fieldsFrom(flags);
+  if ("problem" in form) {
+    usageError(form.problem);
+  }
+  // The rest of a label without quotes stands where the folder goes.
+  const quote = flags.length > 0 ? ' Put each label in straight quotes (").' : "";
+  if (positionals.length > 1) {
+    usageError(`name one folder.${quote}\n\n${shortUsage("request")}`);
+  }
+  const fields = template || flags.length > 0 ? form.fields : undefined;
+  const asksFile = !values.secret && (fields?.some((field) => field.kind === "file") ?? true);
+  const asksText = values.secret || (fields?.some((field) => field.kind !== "file") ?? false);
+  if (values["max-size"] !== undefined && !asksFile) {
+    usageError(
+      `--max-size is for files, and this request asks for none${template ? "" : ": add --file"}.`,
     );
   }
   // Trimmed as the request page trims it, and blank is no name (0145 point 2).
@@ -557,11 +616,18 @@ async function requestCommand(): Promise<never> {
   if (problem) {
     usageError(problem);
   }
-  // Without --file the form has one field, which fits beside any name.
+  // Without a field flag the form has one field, which fits beside any name.
   if (fields && !formFits(fields, from)) {
-    usageError("Your name and the labels are too long together. Shorten your name or a label.");
+    usageError(
+      fields.some((field) => field.kind === "choice")
+        ? "The labels, the options and your name are too long together. Shorten or remove some."
+        : "Your name and the labels are too long together. Shorten your name or a label.",
+    );
   }
   const origin = checkedOrigin();
+  if (read && read.origin !== origin) {
+    usageError(otherSite("template", read.origin, origin, "request"));
+  }
   checkSignaling();
   const waitMs = checkedWait(WAIT_MINUTES);
   const maxSize = checkedMaxSize();
@@ -570,18 +636,31 @@ async function requestCommand(): Promise<never> {
       "--max-size can be at most 33.5MB with --group, which takes at most 32 MiB for each submission.",
     );
   }
-  const stopAfter = values["stop-after"];
+  const stopAfter = values["stop-after"] ?? template?.max?.toString();
   if (stopAfter !== undefined && !(/^[1-9]\d*$/.test(stopAfter) && +stopAfter <= MAX_SUBMISSIONS)) {
     usageError(`--stop-after must be a whole number from 1 to ${MAX_SUBMISSIONS}.`);
   }
-  // A run that shows a secret uses no folder (0143 point 2). What stands beside --secret can be a
-  // secret typed where the folder goes.
+  // A run that shows its texts uses a folder only for files (0143 point 2, 0232 point 3). What stands
+  // beside --secret can be a secret typed where the folder goes, and beside --text or --choice a part
+  // of a label without quotes.
   const secret = values.secret !== undefined;
-  const unnamed = secret && positionals.length > 0;
+  const shows = asksText && positionals.length === 0 && isatty(1);
+  const named = positionals.length > 0;
   const folder =
-    !secret || positionals.length > 0 || !isatty(1)
-      ? await writableFolder(positionals[0] ?? ".", (why) =>
-          usageError(unnamed ? `a folder given with --secret can't be used; ${UNNAMED}.` : why),
+    asksFile || !shows
+      ? await writableFolder(
+          positionals[0] ?? ".",
+          (why) =>
+            usageError(
+              !named
+                ? why
+                : secret
+                  ? `a folder given with --secret can't be used; ${UNNAMED}.`
+                  : quote
+                    ? `${why.replace(/\.?$/, ".")}${asksText ? " It isn't named in case it is part of a label." : ""}${quote}`
+                    : why,
+            ),
+          named && asksText ? "the place you named" : undefined,
         )
       : undefined;
   const check = values.check ?? false;
@@ -593,6 +672,14 @@ async function requestCommand(): Promise<never> {
     );
   }
   showTitle();
+  if (template && isatty(2)) {
+    // Its words may be a stranger's, so the person sees them before there is a link to pass on.
+    for (const line of templateLines(
+      values["stop-after"] === undefined ? template : { fields: template.fields },
+    )) {
+      console.error(printable(line));
+    }
+  }
   const server = await reachServer(origin);
   const { runRequest } = await import("./request-command.ts");
   process.exit(
@@ -602,6 +689,7 @@ async function requestCommand(): Promise<never> {
       folder,
       secret,
       ...(fields && { fields }),
+      ...(shows && { showTexts: true }),
       from,
       waitMs,
       ...(terminal && { prompt: { keys: process.stdin, check, file } }),
@@ -633,6 +721,54 @@ const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --p
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
 
+// A chat can turn -- into one long dash, which parseArgs takes for the start of a name.
+if (
+  command === "request" &&
+  tokens.some((t) => t.kind === "positional" && /^[\u2010-\u2015\u2212]/.test(t.value))
+) {
+  usageError(
+    "options start with two hyphens (--), and an argument you gave starts with another kind of dash. It isn't shown in case it is part of a label.",
+  );
+}
+// As for a send link above: whatever stands beside `#t=` can be a label, so none of it is shown, in
+// any argument but --template's own (0233 point 7).
+if (command !== "request" && tokens.some((t) => t.kind === "option" && t.name === "template")) {
+  usageError("--template is an option of fidant request.");
+}
+if (
+  tokens.some(
+    (t) =>
+      t.kind !== "option-terminator" &&
+      !(t.kind === "option" && t.name === "template") &&
+      looksLikeTemplate(t.kind === "option" ? `${t.name}=${t.value ?? ""}` : t.value),
+  )
+) {
+  usageError(
+    "that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\"). If it is a file, rename it first.",
+  );
+}
+
+/**
+ * What parseArgs refused. Its words are kept only for an option the CLI has, when they name that
+ * option and never its value. Anything else is told by its place, since an option the CLI doesn't
+ * have can be a secret typed by mistake (0230 point 4). Beside a field of a request's form it is
+ * more likely part of a label without quotes (0232 point 8).
+ */
+function optionProblem(error: unknown): string {
+  const { code, message } = error as NodeJS.ErrnoException;
+  if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    return message;
+  }
+  const unknown = tokens.find((t) => t.kind === "option" && !Object.hasOwn(OPTIONS, t.name));
+  const which = unknown ? `argument ${unknown.index + 1} after "fidant"` : "an argument";
+  const why =
+    command === "request" &&
+    tokens.some((t) => t.kind === "option" && (isFieldFlag(t.name) || t.name === "template"))
+      ? 'part of a label: put a template link, each label, and each choice with its options, in straight quotes ("), and write one that starts with a dash as --text="-1 day".'
+      : "a secret. A file whose name starts with - goes after --.";
+  return `${which} isn't an option of the CLI. It isn't shown in case it is ${why}`;
+}
+
 function parse() {
   const args = process.argv.slice(2).filter((_, at) => at !== commandAt);
   const end = args.indexOf("--");
@@ -658,7 +794,7 @@ function parse() {
     if (flags.some((arg) => arg === "--pick" || arg.startsWith("--pick="))) {
       return usageError(PICK_PARSE_ERROR);
     }
-    return usageError(`${(error as Error).message}\n\n${shortUsage(command)}`);
+    return usageError(`${optionProblem(error)}\n\n${shortUsage(command)}`);
   }
 }
 const { values, positionals } = parse();
@@ -693,8 +829,10 @@ if (values["max-size"] !== undefined) {
 if (values["stop-after"] !== undefined) {
   usageError("--stop-after is an option of fidant request.");
 }
-if (values.file) {
-  usageError("--file is an option of fidant request.");
+for (const flag of FIELD_FLAGS) {
+  if (values[flag]) {
+    usageError(`--${flag} is an option of fidant request.`);
+  }
 }
 const sending = !browser;
 const secret = values.secret !== undefined;
@@ -815,9 +953,7 @@ if (requestLink !== undefined) {
     );
   }
   if (request.origin !== origin) {
-    usageError(
-      `The request link is for ${request.origin}, not ${origin}: pass --origin ${request.origin} to submit to it.`,
-    );
+    usageError(otherSite("request", request.origin, origin, "request"));
   }
 }
 

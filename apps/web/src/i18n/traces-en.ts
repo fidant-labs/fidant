@@ -450,7 +450,7 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open, the request's labels and options and any name they gave, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects while the link collects learns this, each time. After that, a late sender learns only that the link has closed and that the page is open.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open, the request's labels and options and any name they gave, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects while the link collects learns this, each time. After that, a late sender learns only that the link has closed, that the page is open and whether it has that sender's own latest submission.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],
