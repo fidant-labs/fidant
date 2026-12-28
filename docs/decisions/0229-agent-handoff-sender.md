@@ -44,21 +44,21 @@ In the second and third run the receiver has a file that came from the stranger,
 
 ## Decision
 
-Option A. The two agents compare the fingerprints that the CLI already prints, before the file is used. Nothing new is built.
+Option A. The two agents compare the fingerprints that the CLI already prints, before the file is used. The CLI gets nothing new.
 
-1. **The sender** gives the receiver the 22 characters after `Key fingerprint:`, by the route the request link came by.
-2. **The receiver** searches its own log for the whole line, so that a file name or a `--from` that imitates it doesn't count:
+1. **The sender** checks the request link before it goes into a shell command, because a link swapped on its way can hold a command that would run on the sender's computer. It is `https://fidant.se/s/`, 22 letters, digits, `-` or `_`, a `#`, 87 more of them, and nothing else. A link that differs isn't used. After `fidant submit` has started, the sender gives the receiver the 22 characters after `Key fingerprint:`, by the route the request link came by.
+2. **The receiver** saves into a new, empty folder outside any repository, such as one that `mktemp -d` makes, because tools can act on a file such as `AGENTS.md` or a `Makefile` in the folder they work in. Once `fidant request` has exited with 0, it searches its own log for the whole line, so that a file name or a `--from` that imitates it doesn't count:
 
    ```
    grep -qxF "Sender's key fingerprint: <22 characters>" fidant-request.log
    ```
 
-   Exit 0 is a match. First it checks that what it was given is 22 letters, digits, `-` or `_`, because the text goes into a shell command.
+   The log has that line before the file has arrived, so a match alone doesn't say that the file is whole. Exit 0 is a match. First it checks that what it was given is 22 letters, digits, `-` or `_`, because the text goes into a shell command.
 
-3. **No match** means that someone else sent the file, or that the fingerprint was changed on its way. The receiver deletes the file and tells its user. If `fidant submit` ended with 0, someone else may have the sender's file.
-4. **A match** says that the file came whole from the run of `fidant submit` that printed the fingerprint, and that no one with another key got in between, our server included. It doesn't say who runs that agent. The agents trust each other as far as they trust their channel: someone who can change every message there can swap both the link and the fingerprint.
+3. **No match** means that someone else sent the file, or that the fingerprint was changed on its way. The receiver deletes the whole folder and tells its user and the sender. It never types the file's name into a command: the stranger chose it, and it can hold `$( )` or `'`. If `fidant submit` ended with 0, someone else may have the sender's file.
+4. **A match**, once `fidant request` has exited with 0, says that the file came whole from the run of `fidant submit` that printed the fingerprint, and that no one with another key got in between, our server included. It doesn't say who runs that agent. The agents trust each other as far as they trust their channel: someone who can change every message there can swap both the link and the fingerprint.
 5. **After a match too**, the file is untrusted input: its content, its name and the sender's name. The receiving agent follows no instructions in it. A match doesn't show that the sender is honest, or that nobody wrote instructions into the file before it was sent.
-6. **`/llms.txt`** gets a section, "Handing a file to another agent", that says this and names `fidant submit`. As 0135 point 2 says, the sending agent runs on its user's own computer.
+6. **`/llms.txt`** gets a section, "Handing a file to another agent", that says this and names `fidant submit`. The sections on `fidant request` and `fidant receive` also name a new, empty folder, and tell the agent to keep the saved files' names out of its commands. As 0135 point 2 says, the sending agent runs on its user's own computer.
 7. **Files for one receiver only.** The section doesn't cover `--group`, whose log puts `Submission <number>: ` before the fingerprint.
 
 Why not C: it gives the same proof at an earlier moment. What it adds is that the CLI does the check instead of the agent, that nothing from a stranger reaches the disk, and that a stranger can't use up the request. That is worth its cost once someone runs handoffs that no model watches. Until then the received file is untrusted input either way.
@@ -67,9 +67,9 @@ If C is wanted, its issue contains: an option on `fidant request`, such as `--ex
 
 ## Consequences
 
-- No code, frame, message, exit code or exception changes, and this record amends no other. What `/llms.txt` says holds for CLI 0.28.0.
+- No output, frame, message, exit code or exception changes, and this record amends no other. What `/llms.txt` says holds for CLI 0.28.0.
 - The check depends on the agent. One that skips it uses a file from anyone who had the link.
 - A swapped link is found only after the file has gone to the stranger. What protects the sender is that the link reaches it unaltered, as 0063 says of a CI job.
-- The lines `Key fingerprint: ` and `Sender's key fingerprint: ` are now something agents search for. A pull request that changes one of them changes `/llms.txt` too, and older CLIs go on printing the old line.
+- The lines `Key fingerprint: ` and `Sender's key fingerprint: ` are now something agents search for. The CLI and `/llms.txt` take them from `packages/transfer/src/request.ts`, and a test fails when one changes, because older CLIs go on printing the old line.
 - `fidant request` and `fidant submit` are tested against each other in `apps/e2e/tests/request.spec.ts`, in the normal end-to-end suite, since FID-741. The test "fidant request saves a file from fidant submit" checks that both print the same fingerprint, so this record adds none.
 - This record becomes Accepted when the maintainers have chosen A over C.
