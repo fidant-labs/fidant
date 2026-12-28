@@ -10,7 +10,7 @@
 "Fidant relay sto has more than one box, or no box count" goes off an hour after the last run that counted the boxes. `aws events list-rules --name-prefix FidantApp-RelayCapSchedule --query 'Rules[].State' --output text --profile fidant-poc --region eu-north-1` says which case it is:
 
 - `DISABLED`: someone paused the cap. Do step 5 below.
-- `ENABLED`: the schedule is on. First list the relay's boxes with the command in `relay-box.md`, under this alarm. More than one box: follow that bullet, because the cap does run. One box: read the cap's log of the last 15 minutes:
+- `ENABLED`: the schedule is on. First list the relay's boxes with the command in `relay-box.md`, under this alarm. More than one box: follow that bullet first. One box: read the cap's log of the last 15 minutes:
 
   ```sh
   g=$(aws logs describe-log-groups --log-group-name-prefix FidantApp-RelayCapLogs --query 'logGroups[0].logGroupName' --output text --profile fidant-poc --region eu-north-1) &&
@@ -18,7 +18,7 @@
   ```
 
   An error there is the cause. No lines at all mean that the schedule doesn't reach the Lambda.
-- Nothing, and no error from `aws`: the rule is gone. Look for who deleted it with "Finding the calls behind an alarm" in `docs/decisions/0087-detect-ways-back-in.md`. A deploy whose template hasn't changed doesn't put it back.
+- Nothing, and no error from `aws`: the rule is gone. Look for who deleted it with "Finding the calls behind an alarm" in `docs/decisions/0087-detect-ways-back-in.md`, for the alarm "Fidant AWS write to an alarm, log or mail service". A deploy whose template hasn't changed doesn't put it back.
 
 ## Change the relay's ports by hand
 

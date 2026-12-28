@@ -1,6 +1,6 @@
 # 0231: The relay cap's pause and restore steps live in a runbook
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-28
 - Linear: FID-150
 - Features: relay
@@ -10,7 +10,7 @@ This record amends 0011 (`0011-relay-monthly-cap.md`), which stays Accepted: rea
 ## Context
 
 - 0011's "Pause the cap" says to restore the relay's ports by hand, but gives no command. 0015, 0021, 0044 and 0089 each amend that sentence, so a maintainer has to read five records to know which ports to open.
-- It doesn't say to pause the schedule before changing the ports. While the cap is active, the next run closes them again, within 5 minutes.
+- It disables the schedule before it restores the ports, but doesn't say why: while the cap is active, the next run closes them again, within 5 minutes.
 - An accepted and merged record is never rewritten (`docs/decisions/README.md`).
 
 ## Options considered
