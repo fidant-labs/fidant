@@ -3,6 +3,9 @@
 
 /** The most submissions a group link takes; the request page and `fidant request --stop-after` let their user pick fewer (decisions 0138 and 0222). */
 export const MAX_SUBMISSIONS = 100;
+/** Whether a group link can stop at `value` submissions (decisions 0138 and 0225). */
+export const isSubmissionLimit = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) >= 1 && Number(value) <= MAX_SUBMISSIONS;
 /** A group link pairs with at most this many senders at once. */
 export const MAX_GROUP_PAIRINGS = 4;
 /**

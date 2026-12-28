@@ -86,11 +86,12 @@ const OPTIONS = {
   version: { type: "boolean", short: "V" },
 } as const;
 
-/** All that fidant receive takes (0146 point 4); parseArgs refuses the rest. */
+/** All that fidant receive takes (0146 point 4, 0219); parseArgs refuses the rest. */
 const RECEIVE_OPTIONS = {
   origin: OPTIONS.origin,
   signaling: OPTIONS.signaling,
   wait: OPTIONS.wait,
+  "max-size": OPTIONS["max-size"],
   "no-interactive": OPTIONS["no-interactive"],
   help: OPTIONS.help,
   version: OPTIONS.version,
@@ -239,6 +240,10 @@ before it saves, or to confirm a safety number, run fidant receive and paste
 the link at the prompt.
 
 Options:
+  --max-size <size>    Refuse more than this, all files together: a number
+                       and B, kB, MB, GB or TB, like 500MB (1 kB is
+                       1000 B). Secret texts, at most 32 KiB each, don't
+                       count
   -y, --no-interactive Receive without asking first. A safety number is
                        still asked about
 ${ORIGIN_HELP}
@@ -384,6 +389,15 @@ function checkedWait(fallback: string): number {
   );
 }
 
+/** --max-size in bytes, undefined without it, or the usage error, which never shows what was given. */
+function checkedMaxSize(): number | undefined {
+  const given = values["max-size"];
+  return given === undefined
+    ? undefined
+    : (parseSize(given) ??
+        usageError("--max-size must be a number and a unit (B, kB, MB, GB or TB), like 500MB"));
+}
+
 /**
  * The folder to save in. It must already be a directory the CLI can make files in; it is never
  * created. `refuse` gets why it can't be used, which calls it `shown`.
@@ -443,6 +457,7 @@ async function receiveCommand(): Promise<never> {
   const origin = checkedOrigin();
   checkSignaling();
   const waitMs = checkedWait(WAIT_MINUTES);
+  const maxSize = checkedMaxSize();
   if (isatty(0) && !isatty(2)) {
     usageError(
       "fidant receive asks for the link on stderr: leave stderr on the terminal, or pipe the link in.",
@@ -478,6 +493,7 @@ async function receiveCommand(): Promise<never> {
       // 0143 point 2.
       showSecret: !named && isatty(1),
       waitMs,
+      ...(maxSize !== undefined && { maxSize }),
       // Asked here, since the job may have been moved while the prompt was open.
       ...(canAsk() && { prompt: { keys: process.stdin, offer: !values["no-interactive"] } }),
     }),
@@ -548,10 +564,7 @@ async function requestCommand(): Promise<never> {
   const origin = checkedOrigin();
   checkSignaling();
   const waitMs = checkedWait(WAIT_MINUTES);
-  const maxSize = values["max-size"] === undefined ? undefined : parseSize(values["max-size"]);
-  if (values["max-size"] !== undefined && maxSize === undefined) {
-    usageError("--max-size must be a number and a unit (B, kB, MB, GB or TB), like 500MB");
-  }
+  const maxSize = checkedMaxSize();
   if (values.group && maxSize !== undefined && maxSize > MAX_GROUP_FILES_BYTES) {
     usageError(
       "--max-size can be at most 33.5MB with --group, which takes at most 32 MiB for each submission.",
@@ -675,7 +688,7 @@ if (values.group) {
   usageError("--group is an option of fidant request.");
 }
 if (values["max-size"] !== undefined) {
-  usageError("--max-size is an option of fidant request.");
+  usageError("--max-size is an option of fidant request and fidant receive.");
 }
 if (values["stop-after"] !== undefined) {
   usageError("--stop-after is an option of fidant request.");

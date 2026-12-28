@@ -147,8 +147,8 @@
 //   is marked "failed" with TOO_SLOW and `locked`, so the sender lets go of the
 //   link: every later join is refused with "used", and `hostedLinks` leaves it
 //   out. The attempt is only closed, not refused: the `host` that follows drops
-//   the link. On a recipient link, where no page sends it, it ends the attempt as
-//   `dropped` does.
+//   the link. On a recipient link only `fidant receive` sends it, for files over
+//   its limit (0222), and it is the same decline as at the offer.
 // - A mismatching RECEIPT marks the recipient "failed" with an error. The link
 //   stays usable: the next join clears the error and starts over, exactly like
 //   a join from "waiting".
@@ -889,19 +889,13 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       return { state: allowed.state, effects: [{ type: "close", linkId }, ...allowed.effects] };
     }
     case "declined":
-      if (current.status === "receiving") {
-        return current.jobKey === undefined
-          ? interrupt(state, current, false)
-          : {
-              state: replace(state, {
-                ...reset(current, "failed"),
-                error: TOO_SLOW,
-                locked: true,
-              }),
-              effects: [{ type: "close", linkId }],
-            };
+      if (current.status === "receiving" && current.jobKey !== undefined) {
+        return {
+          state: replace(state, { ...reset(current, "failed"), error: TOO_SLOW, locked: true }),
+          effects: [{ type: "close", linkId }],
+        };
       }
-      if (current.status !== "offered") {
+      if (current.status !== "offered" && current.status !== "receiving") {
         return unchanged;
       }
       return {

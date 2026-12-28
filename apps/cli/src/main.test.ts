@@ -49,10 +49,22 @@ test("each command refuses the other commands' flags", async () => {
     [["--group", "--print-links", main], /--group is an option of fidant request/],
     [["submit", "--group", "link", main], /--group is an option of fidant request/],
     [["browser", "--group", main], /--group is an option of fidant request/],
-    [["send", "--max-size", "5MB", main], /--max-size is an option of fidant request/],
-    [["--max-size=", "--print-links", main], /--max-size is an option of fidant request/],
-    [["submit", "--max-size", "5MB", "link", main], /--max-size is an option of fidant request/],
-    [["browser", "--max-size", "5MB", main], /--max-size is an option of fidant request/],
+    [
+      ["send", "--max-size", "5MB", main],
+      /--max-size is an option of fidant request and fidant receive\.\n$/,
+    ],
+    [
+      ["--max-size=", "--print-links", main],
+      /--max-size is an option of fidant request and fidant receive\.\n$/,
+    ],
+    [
+      ["submit", "--max-size", "5MB", "link", main],
+      /--max-size is an option of fidant request and fidant receive\.\n$/,
+    ],
+    [
+      ["browser", "--max-size", "5MB", main],
+      /--max-size is an option of fidant request and fidant receive\.\n$/,
+    ],
     [["send", "--stop-after", "8", main], /--stop-after is an option of fidant request\.\n$/],
     [["submit", "--stop-after=8", "link"], /--stop-after is an option of fidant request\.\n$/],
     [["browser", "--stop-after=8", main], /--stop-after is an option of fidant request\.\n$/],
