@@ -71,7 +71,7 @@ export const info: InfoText = {
       {
         heading: "Kontrollera själv",
         body: [
-          "All kod som kör den här webbplatsen är öppen under MIT-licensen. Allt som står på integritets- och säkerhetssidorna går att kontrollera mot den, och du kan köra en egen kopia.",
+          "All kod som kör den här webbplatsen är öppen under MIT-licensen, och du kan köra en egen kopia. Det som integritets- och säkerhetssidorna säger om vår kod kan du kontrollera mot den. Vad vi gör för hand, vad företag som AWS sparar och att vår server kör den koden går inte att se i den: där får du lita på oss och dem.",
         ],
         link: ["Koden på GitHub", "https://github.com/fidant-labs/fidant"],
       },
@@ -347,7 +347,7 @@ export const info: InfoText = {
     ],
     checkHeading: "Kontrollera själv",
     check:
-      "Den här sidan är den korta versionen. Så fungerar det förklarar varje steg, och varje påstående här går att kontrollera mot den offentliga koden.",
+      "Den här sidan är den korta versionen. Så fungerar det förklarar varje steg. Det som den här sidan säger om vår kod kan du kontrollera mot den offentliga koden. Vad vi gör för hand, vad företag som AWS sparar och att vår server kör den koden går inte att se i den: där får du lita på oss och dem.",
     checkLinks: [
       ["Så fungerar det, steg för steg", "/how/overview"],
       ["Det som ses och sparas i varje steg", "/how/traces"],
