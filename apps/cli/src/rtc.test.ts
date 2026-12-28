@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
 import { createSocket, Socket } from "node:dgram";
 import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, mock, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { createServer, getCACertificates, setDefaultCACertificates } from "node:tls";
 import { commitFingerprint, sdpFingerprint } from "@fidant/transfer/check";
 import { deriveSignalKey, openSignal } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
@@ -419,4 +425,103 @@ test("a closed connection releases its relay address, and a silent relay holds n
   await relaysReleased();
   const took = performance.now() - start;
   assert.ok(took > 900 && took < 2000, `${took} ms`);
+});
+
+/** The fake relay's TLS side, on `localhost`: it passes each connection's messages on to the UDP one. */
+async function overTls(at: string) {
+  const dir = mkdtempSync(join(tmpdir(), "fidant-rtc-"));
+  const [key, cert] = [join(dir, "key"), join(dir, "cert")];
+  execFileSync(
+    "openssl",
+    [
+      ...["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"],
+      ...["-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"],
+      ...["-keyout", key, "-out", cert],
+    ],
+    { stdio: "ignore" },
+  );
+  const pem = readFileSync(cert, "utf8");
+  let [connections, open] = [0, 0];
+  const server = createServer({ key: readFileSync(key), cert: pem }, (socket) => {
+    connections++;
+    open++;
+    const udp = createSocket("udp4");
+    udp.on("message", (message) => socket.write(message));
+    // A STUN request's length is a multiple of 4, so it is the same over UDP.
+    socket.on("data", (message) => udp.send(message, Number(at.split(":")[1]), "127.0.0.1"));
+    socket.on("error", () => {});
+    socket.on("close", () => {
+      open--;
+      udp.close();
+    });
+  });
+  server.on("tlsClientError", () => {});
+  rmSync(dir, { recursive: true });
+  server.listen(0);
+  await once(server, "listening");
+  return {
+    url: `turns:localhost:${(server.address() as AddressInfo).port}?transport=tcp`,
+    pem,
+    connections: () => connections,
+    open: () => open,
+    close: () => server.close(),
+  };
+}
+
+test("a relay over TLS is used once UDP gives no answer, and only with a trusted certificate", async () => {
+  const relay = await fakeRelay("c");
+  const tls = await overTls(relay.at);
+  const silent = createSocket("udp4").bind(0, "127.0.0.1");
+  await once(silent, "listening");
+  const quiet = `turn:127.0.0.1:${silent.address().port}?transport=udp`;
+  /** The types of the candidates that come out within `ms`, or once one is a relay's and `stay` has passed. */
+  const gather = async (urls: string[], ms: number, stay = 0) => {
+    const iceServers = [{ urls, username: "u", credential: "c" }];
+    const pc = new NodeRTC({ iceServers, certificates: [await newCertificate()] });
+    const other = new NodeRTC({ iceServers: [] });
+    const types: string[] = [];
+    pc.onicecandidate = ({ candidate }) => {
+      types.push(/ typ (\w+)/.exec(candidate?.candidate ?? "")?.[1] ?? "");
+    };
+    try {
+      pc.createDataChannel("fidant");
+      await pc.setLocalDescription();
+      await other.setRemoteDescription(pc.localDescription as RTCSessionDescription);
+      await other.setLocalDescription();
+      await pc.setRemoteDescription(other.localDescription as RTCSessionDescription);
+      const end = performance.now() + ms;
+      while (performance.now() < end && !types.includes("relay")) {
+        await setTimeout(20);
+      }
+      await setTimeout(stay);
+      return types;
+    } finally {
+      pc.close();
+      other.close();
+      await relaysReleased();
+    }
+  };
+  const trusted = getCACertificates("default");
+  try {
+    // Real waits: a relay address and a connection that must not come. The first repeat is at 500 ms.
+    assert.ok(!(await gather([quiet, tls.url], 1200)).includes("relay"), "an untrusted relay");
+    assert.equal(relay.users.size, 0);
+
+    setDefaultCACertificates([...trusted, tls.pem]);
+    const before = tls.connections();
+    const udp = `turn:${relay.at}?transport=udp`;
+    assert.ok((await gather([udp, tls.url], 1200, 1200)).includes("relay"));
+    assert.equal(tls.connections(), before, "UDP answered");
+
+    const types = await gather([quiet, tls.url], 5000);
+    assert.ok(types.includes("relay"), "a relay address over TLS");
+    assert.ok(!types.includes("srflx"), "the TLS connection's own address");
+    assert.equal(tls.connections(), before + 1);
+    await until(() => tls.open() === 0);
+    assert.equal(tls.open(), 0, "closed with the connection");
+  } finally {
+    setDefaultCACertificates(trusted);
+    silent.close();
+    tls.close();
+  }
 });

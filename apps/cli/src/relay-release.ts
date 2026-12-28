@@ -2,12 +2,14 @@
 // so a relay kept both IP addresses for up to 10 minutes, and refused a later run that came from the
 // same port with 437 (FID-962). A relay knows an allocation by the address and port it was made from,
 // so this takes over the connection's port once the library has let go of it, and asks for a lifetime
-// of 0 there, with the same credentials (RFC 8656, section 7).
+// of 0 there, with the same credentials (RFC 8656, section 7). A relay reached over TCP or TLS
+// (relay-bridge.ts) drops the allocation when that connection closes.
 
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { createSocket, type Socket } from "node:dgram";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { RelayBridge } from "./relay-bridge.ts";
 
 /** How long a release may take in all, from the close. An exit waits for it. */
 const RELEASE_MS = 1000;
@@ -28,7 +30,7 @@ function attribute(type: number, value: Buffer): Buffer {
   return Buffer.concat([head, value, Buffer.alloc(-value.length & 3)]);
 }
 
-function attributeOf(message: Buffer, wanted: number): Buffer | undefined {
+export function attributeOf(message: Buffer, wanted: number): Buffer | undefined {
   for (let at = 20; at + 4 <= message.length; ) {
     const length = message.readUInt16BE(at + 2);
     if (message.readUInt16BE(at) === wanted) {
@@ -93,9 +95,16 @@ async function bound(port: number, deadline: number): Promise<Socket | undefined
   return undefined;
 }
 
-async function release(port: number, relays: string[], servers: RTCIceServer[]): Promise<void> {
+async function release(
+  port: number,
+  relays: string[],
+  servers: RTCIceServer[],
+  bridge?: RelayBridge,
+): Promise<void> {
   const deadline = performance.now() + RELEASE_MS;
   const socket = await bound(port, deadline);
+  // Not before: what the library sends as it closes still goes through the bridge.
+  await bridge?.close(deadline);
   if (!socket) {
     return;
   }
@@ -137,10 +146,10 @@ const releasing = new Set<Promise<void>>();
 
 /**
  * Releases what the closed connection on the local `port` holds on the relays at the IP addresses
- * `relays`. Never by name: process.exit() waits for a lookup in flight, 5 s for a name nobody answers.
+ * `relays`, and closes its `bridge`. Never by name: process.exit() waits for a lookup in flight, 5 s for a name nobody answers.
  */
-export function releaseRelay(port: number, relays: string[], servers: RTCIceServer[]): void {
-  const one = release(port, relays, servers)
+export function releaseRelay(...connection: Parameters<typeof release>): void {
+  const one = release(...connection)
     .catch(() => {})
     .finally(() => releasing.delete(one));
   releasing.add(one);
