@@ -72,7 +72,7 @@ export const info = {
       {
         heading: "Check it yourself",
         body: [
-          "All the code that runs this site is public under the MIT license. Every claim on the privacy and security pages can be checked against it, and you can run your own copy.",
+          "All the code that runs this site is public under the MIT license, and you can run your own copy. You can check what the privacy and security pages say about our code against it. What we do by hand, what companies such as AWS keep, and that our server runs that code can't be seen in it: for that you have to trust us and them.",
         ],
         link: ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
       },
@@ -350,7 +350,7 @@ export const info = {
     ],
     checkHeading: "Check it yourself",
     check:
-      "This page is the short version. How it works explains every step, and every claim here can be checked against the public code.",
+      "This page is the short version. How it works explains every step. You can check what this page says about our code against the public code. What we do by hand, what companies such as AWS keep, and that our server runs that code can't be seen in it: for that you have to trust us and them.",
     checkLinks: [
       ["How it works, step by step", "/how/overview"],
       ["What is seen and kept at each step", "/how/traces"],
