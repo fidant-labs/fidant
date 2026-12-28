@@ -5,6 +5,7 @@ import {
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
   INTERRUPTED,
+  LINK_CLOSED,
   type Recipient,
   type RecipientError,
   TOO_SLOW,
@@ -48,4 +49,11 @@ test("an interrupted submission may have arrived only when all of it had gone ou
 
 test("a check limit says the link is used up, alone", () => {
   assert.equal(problemOf(failed(CHECK_LIMIT), t, true), t.status.usedUp(CHECK_ATTEMPTS));
+});
+
+test("a closed link says so and promises no retry", () => {
+  assert.equal(
+    problemOf(failed(LINK_CLOSED), t, false),
+    `${t.status.closed} ${t.status.closedNext}`,
+  );
 });

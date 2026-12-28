@@ -9,6 +9,7 @@ import {
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
   findRecipient,
+  LINK_CLOSED,
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
@@ -36,6 +37,7 @@ import type { SignalingServer } from "./signaling.ts";
  * `used-up`: submitting to a request, its side connected as often as one run allows (0127).
  * `too-slow`: submitting to a request, its side stopped the submission after accepting it, because
  * it took too long (0125) or its files are too large (0222), which the CLI can't tell apart.
+ * `closed`: submitting to a request, its page proved that its link takes no more (0227).
  */
 export type SendOutcome =
   | "delivered"
@@ -50,7 +52,8 @@ export type SendOutcome =
   | "taken"
   | "unfillable"
   | "used-up"
-  | "too-slow";
+  | "too-slow"
+  | "closed";
 
 /** The files at `paths`, then the secret `texts` (checked by secretProblem), or with `target` also `picks`, and how to send them. */
 export type SendOptions = SenderInput & {
@@ -148,6 +151,8 @@ export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
           return recipient.jobKey === undefined ? "failed" : "used-up";
         case TOO_SLOW:
           return "too-slow";
+        case LINK_CLOSED:
+          return "closed";
         default:
           return "failed";
       }
