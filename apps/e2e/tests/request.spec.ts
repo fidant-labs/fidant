@@ -1072,7 +1072,7 @@ test.describe("submitting to a request with the CLI", () => {
     const lostAt = Date.now();
     const ended = await job.exited;
     expect(ended.code, ended.stderr).toBe(0);
-    expect(ended.stderr).toContain("Delivered: the recipient's checksum matches.");
+    expect(ended.stderr).toMatch(/^Delivered.*: the recipient's checksum matches\./m);
     expect(Date.now() - lostAt).toBeLessThan(15_000);
     expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
       true,
