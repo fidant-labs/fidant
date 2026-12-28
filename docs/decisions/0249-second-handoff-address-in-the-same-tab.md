@@ -22,7 +22,8 @@ This record amends 0042 (`0042-single-use-handoff-token.md`), 0052 (`0052-tell-t
 1. The page reads a handoff address when it loads and each time the address changes while the page shows. The token leaves the address bar at once, whatever happens next.
 2. **While the page has no file, no secret with text and no link,** it does what it does on a first load. A handoff it is still getting or asking about is dropped first, and that CLI is told, as when the person picks a file.
 3. **Otherwise nothing on the page changes.** The page doesn't trade the token, so that CLI keeps waiting and its address still works. The page says: "This page keeps what you've already added, so open the CLI's address in a new tab to send that file." In Safari it says that Safari can't take the file (0048).
-4. **The address of the handoff the page already has** only leaves the address bar. A second trade of its token would stop that CLI and lose the file (0042).
+4. **"Take the file" is off for the first half second of every question after the page's first,** as the answer buttons are when one safety number replaces another. A click, tap or key press meant for the question before can't take the new file. The page's first question can be answered at once, as before.
+5. **The address of the handoff the page already has** only leaves the address bar. A second trade of its token would stop that CLI and lose the file (0042).
 
 ### What it amends
 
@@ -32,6 +33,6 @@ This record amends 0042 (`0042-single-use-handoff-token.md`), 0052 (`0052-tell-t
 ## Consequences
 
 - The CLI doesn't change. The first one says that the send page moved on without the file and exits 1. One whose address was opened but not taken waits until `--wait` runs out, as before.
-- It holds only when the tab's path is the address's own. From `/send` or the Swedish `/sv/skicka/fil`, the CLI's address loads the page again, as before: the browser asks first while a link is unfinished, and a chosen file or typed secret without links is lost.
-- Whoever can point the tab at an address could already make the page ask about a file (0047). They still can't make it take one or lose one. A page that is asking can now switch to another file without loading again, so its name and size can change just before the press on Take the file.
-- Checks: in `apps/e2e/tests/cli-handoff.spec.ts`, "a second address opened in the same tab is asked about, unless the page has something to send".
+- It holds only when the tab's path is the address's own. From `/send` or the Swedish `/sv/skicka/fil`, the CLI's address loads the page again, as before: the browser asks first while a link is unfinished, and a chosen file or typed secret without links is lost. That gets an issue of its own.
+- Whoever can point the tab at an address could already make the page ask about a file (0047). They still can't make it take one or lose one. A page that is asking can now switch to another file without loading again. Point 4 stops a press already on its way, not a person who doesn't read the new name and size.
+- Checks: in `apps/e2e/tests/cli-handoff.spec.ts`, "a second address opened in the same tab is asked about, unless the page has something to send" and "a second address outlives the first one's late answer, a swapped question waits half a second, and a typed secret is kept".
