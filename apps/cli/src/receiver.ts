@@ -158,7 +158,8 @@ export type ReceiverEnd =
         | "too-big"
         | "too-slow";
     }
-  | { type: "error"; problem: ReceiverProblem }
+  /** `cause`: with `save`, the error that stopped it. Its message can hold a path: print only errorReason. */
+  | { type: "error"; problem: ReceiverProblem; cause?: unknown }
   /** The requester said no to the files (0132): exit 20. Only with `ask`, and never with `group`. */
   | { type: "declined" }
   /** The same sender sent its latest saved answer again, and this copy is gone (0235). Only with `group`. */
@@ -455,7 +456,9 @@ function receive(
       return declined ? end : { type: "failed", reason: "too-slow" };
     }
     if (end.type === "error" && end.problem === "save") {
-      return { type: "error", problem: saveProblem };
+      return saveProblem === "save"
+        ? { type: "error", problem: "save", cause: end.cause }
+        : { type: "error", problem: saveProblem };
     }
     return endOf(end);
   };

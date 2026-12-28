@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { constants } from "node:os";
 import { type TestContext, test } from "node:test";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import {
@@ -15,6 +16,14 @@ import { OLD_SERVER, reporter, runRequest, TAKEN } from "./request-command.ts";
 const BIDI = String.fromCharCode(0x202e);
 type RequestOptions = Parameters<typeof runRequest>[0];
 const URL_LINE = "https://fidant.test/s/abc#key";
+/** A system error as Node throws it; its message can hold a path. */
+const systemError = (code: "ENOSPC" | "EACCES") =>
+  Object.assign(new Error(`${code}: open '/tmp/in/a.txt'`), {
+    code,
+    errno: -constants.errno[code],
+  });
+const FULL = systemError("ENOSPC");
+const DENIED = systemError("EACCES");
 const FINGERPRINT = "F".repeat(22);
 
 /** What a run asks for and where it goes: files or a secret it saves, or a secret it shows. */
@@ -959,7 +968,17 @@ for (const [end, exit, words] of [
     "The safety numbers differ, so nothing was saved. Run fidant request again for a new link.\n",
   ],
   [{ type: "error", problem: "lost" }, EXIT.error, /was lost, so no file was saved\.\n$/],
-  [{ type: "error", problem: "save" }, EXIT.error, /couldn't be saved/],
+  [{ type: "error", problem: "save" }, EXIT.error, /couldn't be saved, so it was removed\.\n$/],
+  [
+    { type: "error", problem: "save", cause: FULL },
+    EXIT.error,
+    "The file couldn't be saved, so it was removed. The reason: no space left on device (ENOSPC). Free some space or name a folder on another disk, and run fidant request again for a new link.\n",
+  ],
+  [
+    { type: "error", problem: "save", cause: DENIED },
+    EXIT.error,
+    /was removed\. The reason: permission denied \(EACCES\)\.\n$/,
+  ],
   [{ type: "error", problem: "name" }, EXIT.error, /under its name/],
   [{ type: "error", problem: "check" }, EXIT.error, /turned on their own safety number check/],
   [{ type: "error", problem: "server" }, EXIT.error, /server/],
@@ -977,6 +996,27 @@ for (const [end, exit, words] of [
     }
   });
 }
+
+test("a request link that can't be written ends the run at once with exit 1", async () => {
+  let err = "";
+  const code = await runRequest({
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
+    folder: "/tmp/in",
+    waitMs: 60_000,
+    io: {
+      out() {},
+      link() {
+        throw new Error("the link can't be written to stdout");
+      },
+      err: { write: (text) => (err += text) },
+    },
+    receive: () => assert.fail("nothing waits on the link"),
+  });
+  assert.equal(code, EXIT.error);
+  assert.equal(err, "Could not start: the link can't be written to stdout\n");
+});
 
 test("--max-size reaches the receiver, and a larger file exits 21 with no second stdout line", async () => {
   const h = harness(60_000, true, undefined, undefined, { ...FILE, maxSize: 500 });
@@ -1217,12 +1257,12 @@ test("--group exits 1 on a server or a folder that can't go on, and says why onc
   full.run(0).accept("a.txt");
   await full.run(0).finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
   full.run(1).accept("b.txt");
-  await full.run(1).finish({ type: "error", problem: "save" });
+  await full.run(1).finish({ type: "error", problem: "save", cause: FULL });
   assert.equal(await full.code, EXIT.error);
   assert.deepEqual(full.out, [URL_LINE, "/tmp/in/a.txt"]);
   assert.match(
     full.err(),
-    /\nSubmission 2: The folder or disk can't take the file.*\nSaved 1 file\.\n$/,
+    /\nSubmission 2: The folder or disk can't take the file.* The reason: no space left on device \(ENOSPC\)\. Free some space .*\nSaved 1 file\.\n$/,
   );
 });
 

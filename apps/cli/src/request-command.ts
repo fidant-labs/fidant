@@ -22,7 +22,8 @@ import type { CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
-import { printable, showable } from "./printable.ts";
+import { writeLink } from "./link-output.ts";
+import { errorReason, printable, saveReason, showable } from "./printable.ts";
 import {
   GIVE_UP_MS,
   REQUEST_FORM,
@@ -38,8 +39,11 @@ import { terminalRun } from "./terminal-run.ts";
 
 const processIO: SendIO = {
   out: (line) => console.log(line),
+  link: writeLink,
   err: process.stderr,
 };
+
+const NEW_LINK = "run fidant request again for a new link";
 
 /** What the CLI prints when another sender's key comes after the first one's (0106). */
 export const TAKEN =
@@ -107,7 +111,7 @@ export async function runRequest(options: {
   /** For tests: where SIGHUP, SIGINT and SIGTERM arrive, and crashes at a question; `process` by default. */
   events?: Pick<NodeJS.Process, "on" | "off">;
 }): Promise<number> {
-  const { out, err } = options.io ?? processIO;
+  const { out, link = out, err } = options.io ?? processIO;
   const log = (line: string) => err.write(`${printable(line)}\n`);
   const { prompt, secret = false } = options;
   const { state, stopWait, ended, askOn, askNumber } = terminalRun({
@@ -119,7 +123,12 @@ export async function runRequest(options: {
   const upgrade = options.upgrade ?? upgradeHow(installKind());
   const request = await (options.create ?? createRequest)(options.origin);
   // Holds only the request's public key, no secret (0071).
-  out(request.url);
+  try {
+    link(request.url);
+  } catch (error) {
+    log(`Could not start: ${errorReason(error)}`);
+    return EXIT.error;
+  }
 
   const { fields = secret ? SECRET_FORM : REQUEST_FORM } = options;
   const labels = options.fields?.map((field) => field.label);
@@ -228,7 +237,7 @@ export async function runRequest(options: {
                 submission ||
                 (end.problem !== "lost" && !(end.problem === "server" && serverSaid))
               ) {
-                say(groupErrorMessages(words)[end.problem]);
+                say(groupErrorMessages(words)[end.problem] + saveReason(end, NEW_LINK));
               }
               serverSaid ||= end.problem === "server";
               break;
@@ -340,7 +349,7 @@ export async function runRequest(options: {
       );
       return EXIT.declined;
     case "error":
-      log(errorMessages(words)[end.problem]);
+      log(errorMessages(words)[end.problem] + saveReason(end, NEW_LINK));
       return EXIT.error;
     // Only a group link's receiver ends as `repeated`.
     case "repeated":
