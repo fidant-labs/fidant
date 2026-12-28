@@ -1,5 +1,5 @@
 # A new Ubuntu server that runs apps/infra/relay/install.sh at boot, with its packages already there.
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 RUN echo 'Acquire::Retries "10";' >/etc/apt/apt.conf.d/80-retries
 RUN apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y \
