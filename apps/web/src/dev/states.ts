@@ -523,6 +523,18 @@ export const STATES: readonly DevState[] = [
       false,
     ),
   ),
+  send(2, "Check cut off", () =>
+    sending([{ name: "Anna", check: true, steps: [joined(), on("channel-open"), on("dropped")] }]),
+  ),
+  send(2, "Check cut off, opened again", () =>
+    sending([
+      {
+        name: "Anna",
+        check: true,
+        steps: [joined(), on("channel-open"), on("dropped"), joined(true, "again")],
+      },
+    ]),
+  ),
   send(2, "Numbers differed five times", () =>
     sending([{ name: "Anna", check: true, steps: ["1", "2", "3", "4", "5"].flatMap(differs) }]),
   ),
@@ -727,7 +739,10 @@ export const STATES: readonly DevState[] = [
   ask(3, "Two links, one receiving", { each: [ONE.waiting, ONE.receiving] }),
   ask(3, "Two links, a safety number to compare", { each: [ONE.waiting, ONE.number] }),
   ask(3, "A safety number to compare after one that differed", {
-    each: [{ ...ONE.number, mismatched: true }],
+    each: [{ ...ONE.number, lastCheck: "differed" }],
+  }),
+  ask(3, "A safety number to compare after one that was cut off", {
+    each: [{ ...ONE.number, lastCheck: "cut" }],
   }),
   ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
   ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),

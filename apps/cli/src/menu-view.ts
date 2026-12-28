@@ -12,6 +12,7 @@ import {
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  checkNote,
   FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
@@ -83,10 +84,19 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [FILE_LOST]: "a file can't be read any more, so this link no longer works",
 });
 /** Under a recipient whose safety number differed, until one matches (decision 0242). */
-export const MISMATCHED = [
+const MISMATCHED = [
   "The safety number was marked as different.",
   "A digit may have been misheard, or someone may have been in between.",
 ];
+/** The same once a check's connection ended first: an ordinary drop looks alike, so no warning. */
+const CUT_OFF = "The connection ended before the safety number was confirmed.";
+
+/** The lines on a recipient's last check, under their row and in the summary. */
+export function checkLines(recipient: Recipient, style: Style): string[] {
+  const note = checkNote(recipient);
+  return note === "differed" ? MISMATCHED.map(style.red) : note === "cut" ? [CUT_OFF] : [];
+}
+
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
  * to upgrade this CLI (install.ts's upgradeHow).
@@ -288,9 +298,7 @@ export function render(input: ViewInput): string[] {
           style,
         ),
       );
-      if (recipient.mismatched) {
-        lines.push(...MISMATCHED.map((line) => `      ${style.red(line)}`));
-      }
+      lines.push(...checkLines(recipient, style).map((line) => `      ${line}`));
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
         lines.push(`      ${style.dim(`This link holds the key to the ${what}. v hides it.`)}`);

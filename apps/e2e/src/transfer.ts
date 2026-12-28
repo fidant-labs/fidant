@@ -313,6 +313,8 @@ export const checkDialog = (sender: Page, name: string) =>
 /** On a card from when a safety number differed until one matches, and in the dialog that asks about the next one (decision 0242). */
 export const MISMATCHED =
   "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.";
+/** In its place when the connection ended before the number was confirmed. */
+export const CUT_OFF = "The connection ended before the safety number was confirmed.";
 export const MISMATCHED_BEFORE =
   "The number was marked as different before. Someone may be in between, so check every digit.";
 

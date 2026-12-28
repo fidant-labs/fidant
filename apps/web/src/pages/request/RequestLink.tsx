@@ -320,6 +320,8 @@ export function RequestLink({
   // A group request is done once it stopped collecting, or is full and its pairings in flight ended.
   const done = group ? stopped || (full && paired.length === 0) : status === "done";
   const ended = group && done;
+  // Once an answer was taken, which a matching fingerprint allows too, a check cut off says nothing more.
+  const lastCheck = done && numbers?.lastCheck === "cut" ? undefined : numbers?.lastCheck;
   // The memory each pairing reserves, and the other group cards' files and reservations. A full
   // link parks nothing more.
   const unit = pairingBytes(fields);
@@ -485,14 +487,16 @@ export function RequestLink({
           // As on the send page's card: apart from the answer, so a new sender doesn't take it away.
           <p
             id={`${id}-warning`}
-            class="mt-3 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
+            class={`mt-3 mb-0 flex items-center gap-1.5 text-[0.9rem] empty:sr-only ${lastCheck === "differed" ? "text-destructive" : ""}`}
             role="status"
           >
-            {numbers?.mismatched && (
+            {lastCheck === "differed" ? (
               <>
                 <Icon name="alert" />
                 <span>{t.send.check.mismatched}</span>
               </>
+            ) : (
+              lastCheck && a.number.cut
             )}
           </p>
         )}
@@ -500,7 +504,7 @@ export function RequestLink({
           // Always there, so a screen reader hears each answer, and focus has a place after one.
           <p
             data-status={checkId(linkKey)}
-            aria-describedby={numbers?.mismatched ? `${id}-warning` : undefined}
+            aria-describedby={lastCheck && `${id}-warning`}
             tabIndex={-1}
             class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said ? "text-success" : "text-muted-foreground"}`}
             aria-live="polite"

@@ -238,7 +238,7 @@ export type Sender = {
   /**
    * The sender's verdict on `number`, the safety number the menu showed. Without an open check, or
    * when the link's connection reported another number or none yet, a match does nothing and a
-   * differs is only noted (`mismatched`).
+   * differs is only noted (`lastCheck`).
    */
   confirm(linkId: string, matches: boolean, number: string): void;
   /**

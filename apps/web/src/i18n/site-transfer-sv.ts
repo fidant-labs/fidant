@@ -313,6 +313,7 @@ export const transfer: TransferText = {
         "Inget skickades, men länken fungerar fortfarande. Be dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.",
       mismatched:
         "Kontrollnumret markerades som felaktigt. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
+      cut: "Anslutningen bröts innan kontrollnumret hade bekräftats. Inget skickades.",
       mismatchedBefore:
         "Numret markerades som felaktigt förut. Någon kan vara emellan, så jämför varje siffra.",
       expired:
@@ -695,6 +696,7 @@ export const transfer: TransferText = {
         `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
+      cut: "Anslutningen bröts innan kontrollnumret hade bekräftats. Inget togs emot.",
       differed: "Det de skickar hålls kvar. Avböj det, eller vänta på en ny avsändare.",
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",

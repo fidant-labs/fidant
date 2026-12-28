@@ -556,7 +556,7 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   assert.match(fake.screen.at(-1) ?? "", /Anna\s+waiting for them to confirm/);
 
   // Erik's number differed: his next one says so in the notice, too.
-  recipients = recipients.map((r) => (r.name === "Erik" ? { ...r, mismatched: true } : r));
+  recipients = recipients.map((r) => (r.name === "Erik" ? { ...r, lastCheck: "differed" } : r));
   given[0]?.onChange?.({ recipients });
   given[0]?.onCheckNumber?.("id-Erik", "318 640");
   assert.ok(

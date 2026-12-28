@@ -278,7 +278,7 @@ test("a row whose safety number differed says so under it, whatever it does next
       checks,
     });
   for (const fields of states) {
-    const shown = lines({ ...fields, mismatched: true });
+    const shown = lines({ ...fields, lastCheck: "differed" });
     const row = shown.findIndex((line) => line.startsWith("› Anna"));
     assert.deepEqual(shown.slice(row + 1, row + 3), said, fields.status);
     assert.equal(shown.filter((line) => said.includes(line)).length, 2, "Erik's row has none");
@@ -288,6 +288,25 @@ test("a row whose safety number differed says so under it, whatever it does next
       "it fits in 80 columns",
     );
   }
+});
+
+test("a row whose check was cut off says so under it, unless the row says it", async () => {
+  const { CHECK_EXPIRED, CHECK_LIMIT } = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const said = "      The connection ended before the safety number was confirmed.";
+  assert.ok(said.length <= 80);
+  const says = (fields: Partial<Recipient>) =>
+    render({
+      menu,
+      file,
+      sender: { recipients: [recipient("Anna", { check: true, lastCheck: "cut", ...fields })] },
+      style: plain,
+      upgrade,
+    }).includes(said);
+  assert.ok(says({ status: "waiting" }));
+  assert.ok(says({ status: "connecting" }));
+  assert.ok(!says({ status: "waiting", error: CHECK_EXPIRED }));
+  assert.ok(!says({ status: "failed", error: CHECK_LIMIT, locked: true }));
 });
 
 test("names, notices and messages reach the terminal without control or format characters", () => {

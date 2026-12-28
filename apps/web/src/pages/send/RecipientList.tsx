@@ -19,6 +19,7 @@ import {
   CHECK_DIFFERS,
   CHECK_EXPIRED,
   CHECK_LIMIT,
+  checkNote,
   emailBound,
   FILE_LOST,
   INTERRUPTED,
@@ -178,7 +179,7 @@ export function RecipientList({
           name: r.name,
           number: checks[r.linkId]?.number ?? "",
           later: checks[r.linkId]?.later,
-          mismatched: r.mismatched,
+          mismatched: r.lastCheck === "differed",
         }))}
         onAnswer={onCheck}
         onLater={(linkId) => onLater(linkId, true)}
@@ -243,6 +244,7 @@ function RecipientRow({
   const open = openLink(recipient);
   const asked = ask !== undefined;
   const passable = passableLink(recipient);
+  const checked = checkNote(recipient);
   const lost = open && unbound;
   // While its email goes out, or its transfer outlives the link, the link's row and buttons hold their space, hidden.
   const placed = passable || !(recipient.locked || asked || lost);
@@ -405,21 +407,23 @@ function RecipientRow({
         {/* Always there, and apart from the status, so no join takes it away. */}
         <p
           id={warningId}
-          class="mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
+          class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] empty:sr-only ${checked === "differed" ? "text-destructive" : ""}`}
           role="status"
         >
-          {recipient.mismatched && (
+          {checked === "differed" ? (
             <>
               <Icon name="alert" />
               <span>{t.send.check.mismatched}</span>
             </>
+          ) : (
+            checked && t.send.check.cut
           )}
         </p>
         <p
           ref={statusRef}
           data-status={linkId}
           // Set while the dialog keeps the card inert, the warning may go unheard: the line that takes focus says it too.
-          aria-describedby={recipient.mismatched ? warningId : undefined}
+          aria-describedby={checked && warningId}
           tabIndex={-1}
           data-waiting={channel ? t.send.chat.waiting(channel) : t.send.status.waiting(name)}
           class={`mt-2 mb-0 text-[0.9rem] wrap-anywhere outline-none ${HOLDS_WAITING} ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
@@ -453,7 +457,7 @@ function RecipientRow({
                               ? t.send.check.limit(
                                   CHECK_ATTEMPTS,
                                   channel,
-                                  recipient.mismatched === true,
+                                  recipient.lastCheck === "differed",
                                 )
                               : error === SENDER_OUTDATED
                                 ? t.send.status.senderOutdated(name, channel)

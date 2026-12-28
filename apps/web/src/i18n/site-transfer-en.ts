@@ -361,7 +361,9 @@ export const transfer = {
       /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
       mismatched:
         "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
-      /** In the dialog, over a number to compare after that. */
+      /** In its place when the connection ended first, as an ordinary drop does too. */
+      cut: "The connection ended before the safety number was confirmed. Nothing was sent.",
+      /** In the dialog, over a number to compare after one marked as different. */
       mismatchedBefore:
         "The number was marked as different before. Someone may be in between, so check every digit.",
       expired:
@@ -773,6 +775,7 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
+      cut: "The connection ended before the safety number was confirmed. Nothing was received.",
       differed: "What they send stays held. Decline it, or wait for a new sender.",
     },
     used: "This request link has been used. To ask for something more, make a new link.",

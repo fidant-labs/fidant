@@ -18,6 +18,7 @@ import {
   addEmailed,
   addRecipient,
   addressFor,
+  CUT_OFF,
   cardHeights,
   checkDialog,
   download,
@@ -327,9 +328,22 @@ test.describe("safety number", () => {
     const recipient = await demo.open("recipient");
     await recipient.goto(link);
     const first = await sameNumber(sender, name, recipient);
+    const card = recipientRow(sender, name);
+    const cut = card.getByText(`${CUT_OFF} Nothing was sent.`, { exact: true });
+    await expect(cut).toHaveCount(0);
     await recipient.reload();
     const second = await sameNumber(sender, name, recipient);
     expect(second).not.toBe(first);
+
+    // The card says that the first check was cut off, and goes on saying it, but not as a warning.
+    await expect(cut).toBeVisible();
+    await expect(checkDialog(sender, name).getByText(MISMATCHED_BEFORE)).toHaveCount(0);
+    await recipient.close();
+    const status = card.locator("[data-status]");
+    await expect(status).toHaveText(`Waiting for ${name}'s link to be opened`);
+    await expect(status).toBeFocused();
+    await expect(status).toHaveAccessibleDescription(`${CUT_OFF} Nothing was sent.`);
+    await expect(card.getByText(MISMATCHED)).toHaveCount(0);
   });
 
   test("five failed checks, a reload among them, end the link", async ({ demo, leaks, canary }) => {

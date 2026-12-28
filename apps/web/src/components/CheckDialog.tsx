@@ -21,7 +21,7 @@ export type CheckItem = {
   name: string;
   number: string;
   later: boolean | undefined;
-  mismatched: boolean | undefined;
+  mismatched: boolean;
 };
 
 export type CheckTexts = {

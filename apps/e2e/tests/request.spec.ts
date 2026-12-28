@@ -68,6 +68,7 @@ import { maskError, shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
   bundleHash,
+  CUT_OFF,
   checkDialog,
   MISMATCHED,
   MISMATCHED_BEFORE,
@@ -3450,6 +3451,7 @@ test("a request whose connection keeps dropping stops on both sides, until Try a
   await expect(
     page.getByRole("heading", { name: "The connection to the sender was lost" }),
   ).toBeVisible();
+  await expect(page.getByText(`${CUT_OFF} Nothing was received.`, { exact: true })).toBeVisible();
   await expect(sender.getByText("ended 5 times")).toBeVisible();
   await expect(submit).toBeDisabled();
   await expect(sender.getByText("Your key fingerprint:")).toHaveCount(0);
