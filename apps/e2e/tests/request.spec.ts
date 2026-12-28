@@ -2484,14 +2484,27 @@ test("Remove and Request another file ask first while a file isn't downloaded", 
 
   const question = page.getByText("What you requested is lost unless saved.");
   const anyway = page.getByRole("button", { name: "Clear anyway" });
-  for (const [i, name] of ["Remove Person 1", "Request another file"].entries()) {
-    await page.getByRole("button", { name }).focus();
+  for (const name of ["Remove Person 1", "Request another file"]) {
+    const button = page.getByRole("button", { name });
+    // A press elsewhere takes the question back, and so does Tab.
+    for (const leave of [
+      () => page.getByRole("heading", { level: 1 }).click(),
+      () => page.keyboard.press("Tab"),
+    ]) {
+      await button.click();
+      await expect(question).toHaveCount(1);
+      await expect(button).toHaveCount(0);
+      await leave();
+      await expect(question).toHaveCount(0);
+      await expect(button).toBeVisible();
+    }
+    await button.focus();
     // The second is a held key's repeat, which must not answer the question.
     await page.keyboard.down("Enter");
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
-    await expect(question).toHaveCount(i + 1);
-    await expect(anyway).toHaveCount(i + 1);
+    await expect(question).toHaveCount(1);
+    await expect(anyway).toHaveCount(1);
     await expect(download).toBeVisible();
   }
 

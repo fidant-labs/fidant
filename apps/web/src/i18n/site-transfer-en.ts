@@ -511,7 +511,8 @@ export const transfer = {
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
       /** When every answer is a text or a choice. */
       answersTitle: "Here are the answers",
-      answersNotSaved: "Text answers aren't saved anywhere. Copy them before you close this tab.",
+      answersNotSaved:
+        "Text answers aren't saved anywhere. Copy them before you close this tab or start over.",
     },
     /**
      * A file or a secret sent as a bundle (decision 0111): the offer says which only after

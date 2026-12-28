@@ -41,6 +41,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
+import { useAskFirst } from "../../lib/use-ask-first.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
 import { askAtTap } from "../../lib/wake-lock.ts";
@@ -405,14 +406,7 @@ export function RequestPage({
   );
 
   // Starting over drops every card, so it asks first while one holds the only copy of a file (decision 0243).
-  const [askedAgain, setAskedAgain] = useState(false);
-  const clearing = askedAgain && fileLeft;
-  useEffect(() => {
-    if (!fileLeft) {
-      setAskedAgain(false);
-    }
-  }, [fileLeft]);
-  const askAgain = () => {
+  const again = useAskFirst(fileLeft, () => {
     setForm(undefined);
     setItems(template !== "invalid" && template ? toItems(template.fields) : []);
     setContinued(false);
@@ -424,7 +418,7 @@ export function RequestPage({
     notifyMe.clear();
     setCue(false);
     setCount((n) => n + 1);
-  };
+  });
   // Request another file is gone once pressed: focus moves to the new form's heading.
   useEffect(() => {
     const heading = formHeading.current;
@@ -641,24 +635,19 @@ export function RequestPage({
           {allDone ? (
             <StepActions>
               <Button
-                aria-describedby={clearing ? `${id}-lost` : undefined}
+                aria-describedby={again.asking ? `${id}-lost` : undefined}
                 onKeyDown={dropRepeat}
-                onClick={(event) => {
-                  if (fileLeft && !clearing) {
-                    setAskedAgain(true);
-                  } else if (!clearing || event.detail < 2) {
-                    askAgain();
-                  }
-                }}
+                ref={again.button}
+                onClick={again.onClick}
               >
-                {clearing
+                {again.asking
                   ? t.openTransfer.clearAnyway
                   : links.every((link) => link.group)
                     ? a.group.again
                     : a.askAgain}
               </Button>
               <p id={`${id}-lost`} class="m-0 text-[0.9rem]" role="status">
-                {clearing && t.openTransfer.unsaved.request}
+                {again.asking && t.openTransfer.unsaved.request}
               </p>
             </StepActions>
           ) : (

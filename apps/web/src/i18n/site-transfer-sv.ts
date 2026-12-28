@@ -447,7 +447,8 @@ export const transfer: TransferText = {
       verified:
         "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
       answersTitle: "Här är svaren",
-      answersNotSaved: "Textsvar sparas inte någonstans. Kopiera dem innan du stänger fliken.",
+      answersNotSaved:
+        "Textsvar sparas inte någonstans. Kopiera dem innan du stänger fliken eller börjar om.",
     },
     sent: {
       title: "Du har fått något",

@@ -37,6 +37,7 @@ import { type RequestReport, requestReporter } from "../../lib/request-activity.
 import { watched } from "../../lib/server-watch.ts";
 import { writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
+import { useAskFirst } from "../../lib/use-ask-first.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import type { LinkPage } from "../receive/view.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
@@ -375,13 +376,8 @@ export function RequestLink({
   const unsaved = done && fileLeft;
   useEffect(() => onUnsaved(linkKey, unsaved), [onUnsaved, linkKey, unsaved]);
   // Remove asks first while the card holds the only copy of a file (decision 0243).
-  const [askedRemove, setAskedRemove] = useState(false);
-  const removing = askedRemove && fileLeft;
-  useEffect(() => {
-    if (!fileLeft) {
-      setAskedRemove(false);
-    }
-  }, [fileLeft]);
+  const remove = useAskFirst(fileLeft, () => onRemove(linkKey));
+  const removing = remove.asking;
 
   // Stopping took the receive pages away, and each said how its connection ended as it went.
   useEffect(() => {
@@ -468,15 +464,8 @@ export function RequestLink({
             data-remove={linkKey}
             // Focus moves to the next Remove button, so a held Enter would remove it too.
             onKeyDown={dropRepeat}
-            onClick={(event) => {
-              if (!fileLeft) {
-                onRemove(linkKey);
-              } else if (!removing) {
-                setAskedRemove(true);
-              } else if (event.detail < 2) {
-                onRemove(linkKey);
-              }
-            }}
+            ref={remove.button}
+            onClick={remove.onClick}
           >
             {removing ? t.openTransfer.clearAnyway : <Icon name="x" />}
           </Button>
