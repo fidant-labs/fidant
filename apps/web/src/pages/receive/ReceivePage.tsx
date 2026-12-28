@@ -797,7 +797,11 @@ export function ReceivePage({
       const unsaved = unsavedFiles(view);
       notify(
         doneTitle(t, view),
-        unsaved > 0 ? words.unsavedBody(unsaved) : words.doneBody(secretsAlone(view)),
+        holdFile
+          ? t.request.bar.held
+          : unsaved > 0
+            ? words.unsavedBody(unsaved)
+            : words.doneBody(secretsAlone(view)),
       );
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
