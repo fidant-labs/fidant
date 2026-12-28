@@ -4,6 +4,7 @@ import { emailedFragment, LINK_ID_PATTERN, type ServerMessage } from "@fidant/pr
 import { bundleOf } from "./bundle.ts";
 import { encodeFields, type Field } from "./form.ts";
 import { FORM_PADDED_BYTES, MAX_CHUNK_BYTES, padJson } from "./frames.ts";
+import { createLink } from "./link.ts";
 import type { OpenPath } from "./peer.ts";
 import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
@@ -1525,31 +1526,156 @@ test('onForm gets the name in each attempt\'s own FORM, "" without one', async (
   assert.deepEqual(names, ["Kim", ""]);
 });
 
-test("a request's safety number is reported only when its FORM asks, with no click to wait for", async (t) => {
-  for (const number of [true, false]) {
-    const h = start(t, { onForm: async () => payload() });
+/** A request's connection with `number`: its FORM came encrypted with `secret`, the link's unless given. */
+async function formed(
+  h: Harness,
+  linkId: string,
+  attempt: string,
+  number: string,
+  { secret = secretOf(h), asks = false } = {},
+) {
+  const peer = await h.join(linkId, attempt);
+  peer.onOffer?.();
+  const form = encodeFields(FIELDS, false, asks);
+  const channel = acceptingChannel(secret, attempt, 0, 0, "accept", undefined, form);
+  const send = channel.send.bind(channel) as (data: ArrayBufferView<ArrayBuffer>) => void;
+  const frames: number[] = [];
+  channel.send = (data: unknown) => {
+    frames.push((data as ArrayBufferView).byteLength);
+    send(data as ArrayBufferView<ArrayBuffer>);
+  };
+  peer.onOpen?.(channel, { ...openInfo(), checkNumber: Promise.resolve(number) });
+  return { peer, frames };
+}
+
+/** Waits until the controller reported `number`. */
+async function reported(h: Harness, number: string): Promise<void> {
+  const has = () => h.events().some((e) => e.type === "check-number" && e.number === number);
+  const until = performance.now() + 5000;
+  while (!has() && performance.now() < until) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(has(), `${number} was reported`);
+}
+
+const comparing: SenderControllerOptions["onForm"] = async (...args) => {
+  await args[5].matched();
+  return payload();
+};
+
+test("a request's safety number is reported once its FORM came, which says whether it asks to show it", async (t) => {
+  for (const asks of [true, false]) {
+    const asked: boolean[] = [];
+    const h = start(t, {
+      onForm: async (...args) => {
+        asked.push(args[5].asked);
+        return payload();
+      },
+    });
     h.open();
     const linkId = await requested(h);
-    const peer = await h.join(linkId, A1);
-    peer.onOpen?.(
-      acceptingChannel(
-        secretOf(h),
-        A1,
-        0,
-        0,
-        "accept",
-        undefined,
-        encodeFields(FIELDS, false, number),
-      ),
-      { ...openInfo(), checkNumber: Promise.resolve("123 456") },
-    );
+    await formed(h, linkId, A1, "123 456", { asks });
     await dispatched(h, "accepted");
     assert.deepEqual(
       h.events().filter((e) => e.type === "check-number"),
-      number ? [{ type: "check-number", linkId, number: "123 456" }] : [],
-      String(number),
+      [{ type: "check-number", linkId, number: "123 456" }],
     );
+    assert.deepEqual(asked, [asks]);
   }
+});
+
+test("a sender who compares sends nothing after INIT until they say that this number matches", async (t) => {
+  const shown: string[] = [];
+  const h = start(t, {
+    onForm: async (...args) => {
+      await args[5].matched((number) => shown.push(number));
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = await requested(h);
+  const { frames } = await formed(h, linkId, A1, "123 456");
+  await reported(h, "123 456");
+  await settle();
+  assert.deepEqual(shown, ["123 456"]);
+  h.controller.confirm(linkId, false, "123 456");
+  h.controller.confirm(linkId, true, "654 321");
+  await settle();
+  assert.equal(frames.length, 1, "only INIT went out");
+  assert.equal(h.recipient()?.status, "offered", "It differs leaves the connection open");
+
+  h.controller.confirm(linkId, true, "123 456");
+  await dispatched(h, "accepted");
+});
+
+test("a FORM that doesn't decrypt gives no number, and nothing can match", async (t) => {
+  let forms = 0;
+  const h = start(t, {
+    onForm: async (...args) => {
+      forms++;
+      return comparing(...args);
+    },
+  });
+  h.open();
+  const linkId = await requested(h);
+  const { frames } = await formed(h, linkId, A1, "123 456", {
+    secret: createLink("https://fidant.test").secret,
+  });
+  await settle(5);
+  h.controller.confirm(linkId, true, "123 456");
+  await dispatched(h, "dropped");
+  assert.equal(forms, 0);
+  assert.equal(frames.length, 1, "only INIT went out");
+  assert.ok(!h.events().some((e) => e.type === "check-number"));
+
+  // Nor does that answer count on the next connection, which reads its FORM.
+  const next = await formed(h, linkId, A2, "123 456");
+  await reported(h, "123 456");
+  await settle();
+  assert.equal(next.frames.length, 1);
+});
+
+test("a new connection asks about its own number, and a match holds for the later ones", async (t) => {
+  const h = start(t, { onForm: comparing });
+  h.open();
+  const linkId = await requested(h);
+  let { peer } = await formed(h, linkId, A1, "111 111");
+  await reported(h, "111 111");
+  peer.onClose?.("connection-failed");
+
+  const second = await formed(h, linkId, A2, "222 222");
+  peer = second.peer;
+  await reported(h, "222 222");
+  h.controller.confirm(linkId, true, "111 111");
+  await settle();
+  assert.equal(second.frames.length, 1, "an answer about the old number doesn't count");
+  h.controller.confirm(linkId, true, "222 222");
+  await dispatched(h, "accepted");
+
+  // The two before the match no longer count toward the 5, nor do these.
+  for (let n = 20; n < 26; n++) {
+    peer.onClose?.("connection-failed");
+    const later = await formed(h, linkId, `${String(n).padStart(21, "A")}A`, `333 3${n}`);
+    peer = later.peer;
+    await reported(h, `333 3${n}`);
+    await settle();
+    assert.ok(later.frames.length > 1, "it asks no more");
+  }
+  assert.equal(h.controller.usedUp(linkId), false);
+});
+
+test("a sender who never confirms gets 5 connections", async (t) => {
+  const h = start(t, { onForm: comparing });
+  h.open();
+  const linkId = await requested(h);
+  for (let n = 20; n < 25; n++) {
+    const { peer } = await formed(h, linkId, `${String(n).padStart(21, "A")}A`, `333 3${n}`);
+    await reported(h, `333 3${n}`);
+    h.controller.confirm(linkId, false, `333 3${n}`);
+    peer.onClose?.("connection-failed");
+  }
+  assert.equal(h.recipient()?.error, CHECK_LIMIT);
+  assert.equal(h.recipient()?.locked, true);
 });
 
 test("a link hosted again keeps the sender's yes to our relay only when told to", async (t) => {

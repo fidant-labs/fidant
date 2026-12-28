@@ -97,6 +97,7 @@ import { type FileSource, type SendPayload, watchReads } from "@fidant/transfer/
 import {
   type Capability,
   createSenderController,
+  type FormCheck,
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
@@ -140,9 +141,22 @@ export type SenderOptions = SenderInput & {
   check?: boolean;
   /**
    * Called with a check link's safety number once its channel opens, for the view to show and
-   * the sender to compare, and with a request's when its FORM asks for it (0120). Never log it.
+   * the sender to compare, and with a request's when its FORM asks for it (0120), unless
+   * `askNumber` shows it. Never log it.
    */
   onCheckNumber?(linkId: string, number: string): void;
+  /**
+   * Submitting to a request: asks the sender whether the requester's side shows the same `number`,
+   * before anything is asked for or sent (0127). True is a match, which holds for the link's later
+   * connections too, and false says that they differ. Undefined, as when `signal` aborted with the
+   * connection, is no answer: the next connection asks again.
+   */
+  askNumber?(number: string, signal: AbortSignal): Promise<boolean | undefined>;
+  /**
+   * With `askNumber`: the link can't be sent to, because the numbers differ or because it is a
+   * group's, which has no number. The attempt sends nothing until it ends: the caller ends the run.
+   */
+  onUnchecked?(linkId: string, why: "differs" | "no-number"): void;
   /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
   from?: string;
   /** Status lines for a person; never file content or keys. */
@@ -472,13 +486,25 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     }
     return sending(answers)();
   };
-  const onForm = (
+  /** Sends nothing: the attempt ends when the caller removes the link or closes. */
+  const nothing = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) => {
+      if (signal.aborted) {
+        reject(signal.reason);
+      }
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  // Whether this connection's FORM asks to show the number.
+  let numberAsked = false;
+  const onForm = async (
     linkId: string,
     fields: Field[],
     signal: AbortSignal,
     group: boolean,
     requester: string,
+    check: FormCheck,
   ): Promise<SendPayload> => {
+    numberAsked = check.asked;
     if (!form) {
       form = fields;
       formGroup = group;
@@ -508,12 +534,22 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     if (problem) {
       log(problem);
       options.onFormProblem?.(linkId);
-      // Sends nothing: the attempt ends when the caller removes the link or closes.
-      return new Promise((_, reject) => {
-        if (signal.aborted) {
-          reject(signal.reason);
-        }
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      return nothing(signal);
+    }
+    const { askNumber } = options;
+    if (askNumber) {
+      if (group) {
+        options.onUnchecked?.(linkId, "no-number");
+        return nothing(signal);
+      }
+      await check.matched((number) => {
+        void askNumber(number, signal).then((same) => {
+          if (same) {
+            controller.confirm(linkId, true, number);
+          } else if (same === false) {
+            options.onUnchecked?.(linkId, "differs");
+          }
+        });
       });
     }
     if (!answer) {
@@ -583,7 +619,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         break;
       case "check-number":
         // Only forwarded: the sender never logs it. fidant submit prints a request's (0120).
-        options.onCheckNumber?.(event.linkId, event.number);
+        if (!form || (numberAsked && !options.askNumber)) {
+          options.onCheckNumber?.(event.linkId, event.number);
+        }
         break;
       case "socket-open":
         heldFrom = Date.now();

@@ -12,11 +12,13 @@
 // isn't a terminal is most likely a CI job's log (0063), so there it prints neither. With `typed`, a person then types each of the form's texts at a hidden prompt under its
 // label (secret-input.ts), and with `pickOn` the numbers of the options to pick, at a prompt under
 // the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
-// one. Progress and sizes are hidden once a pick or a typed text is in the answer.
+// one. With `checkOn` (--check, 0127) it first asks there whether the requester's side shows the same
+// safety number (check-prompt.ts), and nothing is asked for or sent before a yes. Progress and sizes are hidden once a pick or a typed text is in the answer.
 
 import type { RequestTarget } from "@fidant/transfer/request";
 import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
+import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
@@ -54,6 +56,14 @@ export const UNFILLABLE = "Nothing was sent.";
 
 /** The end line when the request's side connected as often as one run allows (0127 point 7). */
 const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} times, so this run makes no more. Run fidant submit again to retry.`;
+
+/** The end line when the person at the terminal said that the safety numbers differ (0127). */
+const DIFFERS =
+  "The safety numbers differ, so nothing was sent. Someone may be in between. Ask the person who wants this for a new request link, by another route than this one came.";
+
+/** The end line when --check met a group's link, which has no safety number (0127 point 8). */
+const NO_NUMBER =
+  "This request is open to a group, and a group's link has no safety number, so nothing was sent. Ask for a link for one person.";
 
 /** The end line when the request's page stopped the submission after accepting it (0125). */
 const TOO_SLOW =
@@ -108,6 +118,11 @@ export async function runSend(
      * still send files only, if that is what the form asks for.
      */
     pickOn?: SecretPromptIo["stdin"];
+    /**
+     * The terminal to answer about the safety number on (--check, 0127), with `target` only.
+     * main.ts passes it only when stdin and stderr are terminals and the CLI runs in the foreground.
+     */
+    checkOn?: CheckPromptOptions["stdin"];
     /** For tests: where SIGHUP, SIGINT and SIGTERM arrive, and crashes while keys or a text are read; `process` by default. */
     events?: Pick<NodeJS.Process, "on" | "once" | "off">;
     /** For tests: how a crash while keys or a text are read exits; `process.exit` by default. */
@@ -115,7 +130,7 @@ export async function runSend(
   },
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
-  const { typed, pickOn } = options;
+  const { checkOn, typed, pickOn } = options;
   const texts = options.texts ?? [];
   const secret = texts.length > 0 || typed !== undefined;
   const paths = options.paths ?? [];
@@ -241,6 +256,37 @@ export async function runSend(
     // The prompt took them, so they are an answer.
     return (typedAnswer(field, numbers) as { text: string }).text;
   };
+  /** Asks about a connection's number: undefined when it, or the run, ended first. */
+  const askNumber = async (
+    stdin: CheckPromptOptions["stdin"],
+    number: string,
+    signal: AbortSignal,
+  ): Promise<boolean | undefined> => {
+    const same = await askKey(
+      `Safety number: ${number}\nAsk the person who wants this to read theirs to you by phone or in person, not in the messages the link came in.`,
+      "Press y if it is the same number, n if it differs.",
+      signal,
+      {
+        stdin,
+        stderr: err,
+        events,
+        exit,
+        onQuit: () => stop(SIGNAL_EXIT.SIGINT),
+        onUnreadable() {
+          log("The terminal can't be read, so the safety number can't be confirmed.");
+          stop(EXIT.error);
+        },
+      },
+    );
+    if (stopped !== undefined) {
+      return undefined;
+    }
+    if (signal.aborted) {
+      log("The connection ended before you answered.");
+      return undefined;
+    }
+    return same;
+  };
   // Every name this run has had, ended recipients' included: a typed one may not repeat any.
   const had = [...names];
   let recipients = names.length;
@@ -327,6 +373,9 @@ export async function runSend(
           err.write(`\r\x1b[KRequest from ${printable(name)} (not verified)\n`),
         onLabel: (label: string) =>
           err.write(`\r\x1b[KThe request asks for: ${printable(label)}\n`),
+      }),
+      ...(checkOn && {
+        askNumber: (number: string, signal: AbortSignal) => askNumber(checkOn, number, signal),
       }),
       ...(typed && { askText }),
       ...(pickOn && picks.length === 0 && { askPick }),
@@ -452,6 +501,10 @@ export function messageFor(
       return UNFILLABLE;
     case "used-up":
       return USED_UP;
+    case "differs":
+      return DIFFERS;
+    case "no-number":
+      return NO_NUMBER;
     case "too-slow":
       return TOO_SLOW;
     case "outdated":
@@ -489,6 +542,10 @@ export function namedMessageFor(
       return UNFILLABLE;
     case "used-up":
       return USED_UP;
+    case "differs":
+      return DIFFERS;
+    case "no-number":
+      return NO_NUMBER;
     case "too-slow":
       return TOO_SLOW;
     case "outdated":
@@ -519,6 +576,8 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "timeout":
       return EXIT.timeout;
     case "taken":
+    case "differs":
+    case "no-number":
       return EXIT.error;
   }
 }
@@ -537,6 +596,6 @@ export function combinedExitCode(outcomes: readonly SendOutcome[]): number {
   if (ranked !== undefined) {
     return ranked;
   }
-  // `taken` (EXIT.error) comes only from fidant submit, which has one recipient: never a delivery.
+  // EXIT.error comes only from fidant submit, which has one recipient: never a delivery.
   return codes.has(EXIT.error) ? EXIT.error : EXIT.delivered;
 }

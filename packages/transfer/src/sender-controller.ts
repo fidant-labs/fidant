@@ -176,11 +176,23 @@ export type SenderEvent =
   | { type: "server-error"; code: string }
   /**
    * The safety number of a check link's current connection, for both people to compare, or of a
-   * request link's whose FORM asks for it, for the requester to compare (0120).
+   * request link's once its FORM has decrypted on that connection. `onForm`'s `check` says whether
+   * the form asks to show it (0120).
    */
   | { type: "check-number"; linkId: string; number: string }
   /** With "email": whether this server can email links, from its `hello`. */
   | { type: "hello"; mail: boolean };
+
+/** The safety number of the request connection that a FORM came on. */
+export type FormCheck = {
+  /** FORM asks the sender to show it (0120). */
+  asked: boolean;
+  /**
+   * Resolves once `confirm` said that it matches, at once if it did on an earlier connection of the
+   * link (0127 point 5). Until then it calls `ask` with this connection's number and stays pending.
+   */
+  matched(ask?: (number: string) => void): Promise<void>;
+};
 
 export type SenderControllerOptions = {
   /** The connected signaling client. The controller subscribes to it at once and closes it in close(). */
@@ -193,7 +205,8 @@ export type SenderControllerOptions = {
    * For a request link (`add` with `request`): called with the requester's FORM fields,
    * whether the request is a group's (0108) and the requester's unverified name, "" without one
    * (0145), once they arrive on each attempt, in place of `payload()`, and resolves with
-   * what answers them. A text answer sets `minChunkBytes: MAX_TEXT_BYTES` itself.
+   * what answers them, for a sender who compares the safety number only after `check.matched()`
+   * (0127). A text answer sets `minChunkBytes: MAX_TEXT_BYTES` itself.
    * `signal` aborts when the attempt ends. A FORM with a field kind this release doesn't know fails the recipient with
    * SENDER_OUTDATED. Without it a request link is sent `payload()` as any other.
    */
@@ -203,6 +216,7 @@ export type SenderControllerOptions = {
     signal: AbortSignal,
     group: boolean,
     from: string,
+    check: FormCheck,
   ): Promise<SendPayload>;
   relay: RelayPolicy;
   asks: boolean;
@@ -240,7 +254,7 @@ export type SenderController = {
   ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
-  /** Whether a request link had CHECK_ATTEMPTS offers, so adding it again adds it locked. */
+  /** Whether a request link had CHECK_ATTEMPTS offers before a match, so adding it again adds it locked. */
   usedUp(linkId: string): boolean;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
@@ -263,7 +277,8 @@ export type SenderController = {
   closeConnections(): void;
   /**
    * The sender's own verdict on `number`, the safety number they compared; does nothing without an
-   * open check, or when the link's current connection reported another number or none yet.
+   * open check, or when the link's current connection reported another number or none yet. On a
+   * request link only a match does anything: the answer waits on (0127 point 4).
    */
   confirm(linkId: string, matches: boolean, number: string): void;
   /**
@@ -285,9 +300,9 @@ type Connection = {
   pendingLeft?: () => void;
   /** Fires `timeout` if the data channel has not opened in time, and later the check deadline. */
   deadline?: ReturnType<typeof setTimeout>;
-  /** With the safety number on: the sender's own verdict, from `confirm`. */
+  /** While a safety number waits for it: the sender's own verdict, from `confirm`. */
   confirm?: (matches: boolean) => void;
-  /** With the safety number on: the number reported for this connection, the only one `confirm` takes. */
+  /** The number reported for this connection, the only one `confirm` takes. */
   number?: string;
   /** What the sender said about the safety number, once they said it. */
   said?: boolean;
@@ -325,6 +340,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // Each request link's offers so far: each told the other end a safety number (0127 point 7). A
   // link removed and added again keeps its count.
   const offers = new Map<string, number>();
+  // The request links whose sender said that the number matches: no later connection asks, and none
+  // counts (0127 points 5 and 7). A link removed and added again keeps it.
+  const matched = new Set<string>();
   // The links removed once tookDetour(): a request's, added again, never says that it went straight.
   const detours = new Set<string>();
   // Refusals held back while `host` waits for the `resume` answers: one with `turn` must reach the
@@ -483,7 +501,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       ...(options.rtc && { rtc: options.rtc }),
       onPath,
       onOffer() {
-        if (recipient.jobKey !== undefined) {
+        if (recipient.jobKey !== undefined && !matched.has(linkId)) {
           offers.set(linkId, (offers.get(linkId) ?? 0) + 1);
         }
       },
@@ -535,15 +553,32 @@ export function createSenderController(options: SenderControllerOptions): Sender
                 number: boolean,
                 from: string,
               ) => {
-                // The requester compares it, so no click and no deadline here (0120 point 4).
-                if (number && !info.check) {
-                  void info.checkNumber.then((checkNumber) => {
-                    if (connections.get(linkId) === connection) {
-                      emit({ type: "check-number", linkId, number: checkNumber });
-                    }
-                  });
-                }
-                return onForm(linkId, fields, signal, group, from);
+                // Only now: FORM shows that whoever holds the link's private key is at the other
+                // end of the certificates the number is made of (0127 point 2).
+                const numbered = info.checkNumber.then((checkNumber) => {
+                  if (connections.get(linkId) !== connection) {
+                    return undefined;
+                  }
+                  connection.number = checkNumber;
+                  emit({ type: "check-number", linkId, number: checkNumber });
+                  return checkNumber;
+                });
+                return onForm(linkId, fields, signal, group, from, {
+                  asked: number,
+                  matched: (ask) =>
+                    matched.has(linkId)
+                      ? Promise.resolve()
+                      : new Promise((resolve) => {
+                          connection.confirm = (matches) => {
+                            if (matches) {
+                              matched.add(linkId);
+                              offers.delete(linkId);
+                              resolve();
+                            }
+                          };
+                          void numbered.then((n) => n !== undefined && ask?.(n));
+                        }),
+                });
               },
             }
           : payload && {
@@ -667,7 +702,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
           return;
         }
         // After "It differs" the recipient closes the channel as it should.
-        if (connection.said === false) {
+        if (recipient.check && connection.said === false) {
           dispatch({ type: "check-differs", linkId });
           return;
         }

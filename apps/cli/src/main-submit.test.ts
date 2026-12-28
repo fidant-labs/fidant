@@ -205,8 +205,10 @@ test("fidant submit with nothing to send and nobody to ask is a usage error befo
   }
 });
 
-test("--check without the menu is refused before anything is read or sent", async () => {
+test("--check with no menu or terminal to answer on is refused before anything is read or sent", async () => {
   const { url } = await createRequest("https://127.0.0.1:9");
+  const SUBMIT_NEEDS_TERMINAL =
+    "fidant: --check needs a terminal on stdin and stderr, and fidant submit in its foreground: you confirm the safety number there.\n";
   const NEEDS_MENU = "fidant: --check needs the menu: you confirm each safety number there.\n";
   for (const [args, stdin, stderr] of [
     [["--print-links", ...UNREACHABLE, main], undefined, NEEDS_MENU],
@@ -216,11 +218,9 @@ test("--check without the menu is refused before anything is read or sent", asyn
     // A piped secret gets no menu, and is refused before it is read.
     [["--secret", "--print-links", ...UNREACHABLE], "hunter2\n", NEEDS_MENU],
     [["--secret", ...UNREACHABLE], "hunter2\n", NEEDS_FLAG],
-    [
-      ["submit", url, ...UNREACHABLE, main],
-      undefined,
-      "fidant: --check can't be used with fidant submit: it sends only to the page that made the request.\n",
-    ],
+    [["submit", url, ...UNREACHABLE, main], undefined, SUBMIT_NEEDS_TERMINAL],
+    [["submit", url, "-y", ...UNREACHABLE, main], undefined, SUBMIT_NEEDS_TERMINAL],
+    [["submit", url, "--secret", ...UNREACHABLE], "hunter2\n", SUBMIT_NEEDS_TERMINAL],
     [
       ["browser", "--no-open", ...UNREACHABLE, main],
       undefined,
