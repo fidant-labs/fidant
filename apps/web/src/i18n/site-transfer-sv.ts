@@ -309,8 +309,9 @@ export const transfer: TransferText = {
       compare: "Jämför nummer",
       compareFor: (name: string) => `Jämför nummer för ${name}`,
       waiting: "Väntar på att de också bekräftar",
-      differed:
-        "Numren stämde inte, så inget skickades. Någon kan ha varit emellan. Länken fungerar fortfarande om du vill försöka igen.",
+      differed: "Inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
+      mismatched: "Ett kontrollnummer för den här länken stämde inte. Någon kan ha varit emellan.",
+      mismatchedBefore: "Numren stämde inte förut. Någon kan vara emellan, så jämför varje siffra.",
       expired:
         "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
       limit: (times: number, channel?: string) =>
@@ -691,8 +692,7 @@ export const transfer: TransferText = {
         `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
-      differed:
-        "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
+      differed: "Det de skickar hålls kvar. Avböj det, eller vänta på en ny avsändare.",
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",

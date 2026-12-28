@@ -69,6 +69,8 @@ import {
   addRecipient,
   bundleHash,
   checkDialog,
+  MISMATCHED,
+  MISMATCHED_BEFORE,
   makeFile,
   NUMBER,
   openSender,
@@ -259,7 +261,7 @@ async function requesterNumber(page: Page, name: string): Promise<string> {
 /** A card's safety-number line, by its card key, counted from 0 in the order the links were added. */
 const numberLine = (page: Page, key: number) => page.locator(`[data-status="request-${key}"]`);
 const NUMBER_MATCHED = "You said the safety number matches.";
-const NUMBER_DIFFERS = "The safety numbers differ, so what they send stays held.";
+const NUMBER_DIFFERS = "What they send stays held.";
 const NUMBER_UNANSWERED =
   "Compare the safety number with the sender before you take what they send.";
 
@@ -2834,6 +2836,8 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
+  const warning = page.getByText(MISMATCHED, { exact: true });
+  await expect(warning).toBeVisible();
   await expect(receive).toBeDisabled();
   const compare = page.getByRole("button", { name: "Compare number for Person 1" });
 
@@ -2842,6 +2846,7 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "Not now" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_UNANSWERED);
+  await expect(warning).toBeVisible();
   await expect(receive).toBeDisabled();
   await compare.click();
   await expect(dialog).toBeVisible();
@@ -2862,6 +2867,7 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
+  await expect(warning).toHaveCount(0);
   await expect(numberLine(page, 0)).toBeFocused();
   await expect(compare).toHaveCount(0);
   await expect(taken).toBeVisible({ timeout: 60_000 });
@@ -2936,12 +2942,17 @@ test("a sender whose number the requester answered stays pinned until it waits f
   ).toBeVisible();
   await expect(dialog).toBeHidden();
 
-  // Waiting for a new sender frees the pin, and B asks anew.
+  // Waiting for a new sender frees the pin, and B asks anew. The warning stays all along.
+  const warning = page.getByText(MISMATCHED, { exact: true });
+  await expect(warning).toBeVisible();
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await expect(warning).toBeVisible();
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   await requesterNumber(page, "Person 1");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading")).toHaveAccessibleDescription(MISMATCHED_BEFORE);
+  await expect(warning).toBeVisible();
 });
 
 test("Remove drops a waiting request link, and the other one still receives", async ({

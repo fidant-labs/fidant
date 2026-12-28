@@ -30,6 +30,7 @@ import { shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
   checkDialog,
+  MISMATCHED,
   makeFile,
   openSender,
   senderNumber,
@@ -402,7 +403,8 @@ test.describe("receiving with the CLI", () => {
       "You or the sender said that the safety numbers differ, so nothing was received.",
     );
     const row = recipientRow(sender, name);
-    await expect(row.getByText("The numbers didn't match, so nothing was sent.")).toBeVisible();
+    await expect(row.getByText("Nothing was sent.")).toBeVisible();
+    await expect(row.getByText(MISMATCHED, { exact: true })).toBeVisible();
     expect(await readdir(differs.folder), "nothing is saved").toEqual([]);
 
     // The link still works: a new run is a new connection, with a new number.

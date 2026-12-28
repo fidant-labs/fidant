@@ -178,6 +178,7 @@ export function RecipientList({
           name: r.name,
           number: checks[r.linkId]?.number ?? "",
           later: checks[r.linkId]?.later,
+          mismatched: r.mismatched,
         }))}
         onAnswer={onCheck}
         onLater={(linkId) => onLater(linkId, true)}
@@ -245,7 +246,7 @@ function RecipientRow({
   // While its email goes out, or its transfer outlives the link, the link's row and buttons hold their space, hidden.
   const placed = passable || !(recipient.locked || asked || lost);
   const shareable = open && passable;
-  const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
+  const checkFailed = error === CHECK_EXPIRED || error === CHECK_LIMIT;
   const failed =
     !asked && (status === "failed" || noRelay || noConnect || checkFailed || error === INTERRUPTED);
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
@@ -443,6 +444,18 @@ function RecipientRow({
                                     : statusLine}
             </span>
           </span>
+        </p>
+        {/* Always there, and apart from the status, so it is announced once and no join takes it away. */}
+        <p
+          class="mt-1 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
+          role="status"
+        >
+          {recipient.mismatched && (
+            <>
+              <Icon name="alert" />
+              <span>{t.send.check.mismatched}</span>
+            </>
+          )}
         </p>
         {email && mail && (
           <p

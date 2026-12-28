@@ -78,8 +78,8 @@ export type RequestPreview = ReceivePreview & {
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
   lostServer?: boolean;
-  /** Each link in a state of its own, with the safety number it asks to compare, in place of `links`. */
-  each?: (RequestPreview & { number?: string })[];
+  /** Each link in a state of its own, with the safety number it asks to compare and whether one differed before, in place of `links`. */
+  each?: (RequestPreview & { number?: string; mismatched?: true })[];
 };
 
 /** `all` with `key` set, or without it once `value` is undefined. */
@@ -281,9 +281,17 @@ export function RequestPage({
     );
     setChecks(
       Object.fromEntries(
-        (preview.each ?? []).map(({ number }, i) => [
+        (preview.each ?? []).map(({ number, mismatched }, i) => [
           i,
-          number ? { key: "preview", number, said: undefined, later: true } : undefined,
+          number
+            ? {
+                key: "preview",
+                number,
+                said: undefined,
+                later: true,
+                ...(mismatched && { mismatched }),
+              }
+            : undefined,
         ]),
       ),
     );
@@ -641,7 +649,15 @@ export function RequestPage({
         items={links.flatMap((link) => {
           const check = checks[link.key];
           return check?.number !== undefined && check.said === undefined
-            ? [{ id: checkId(link.key), name: link.name, number: check.number, later: check.later }]
+            ? [
+                {
+                  id: checkId(link.key),
+                  name: link.name,
+                  number: check.number,
+                  later: check.later,
+                  mismatched: check.mismatched,
+                },
+              ]
             : [];
         })}
         onAnswer={(checkKey, same, number) => {

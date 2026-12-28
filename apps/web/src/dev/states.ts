@@ -44,11 +44,11 @@ type Step = (linkId: string) => SenderAction;
 type Person = { name: string; email?: string; check?: boolean; request?: boolean; steps?: Step[] };
 
 const joined =
-  (turn = true): Step =>
+  (turn = true, attempt = ATTEMPT): Step =>
   (linkId) => ({
     type: "joined",
     linkId,
-    attempt: ATTEMPT,
+    attempt,
     iceServers: [],
     turn,
     allowRelay: turn,
@@ -97,7 +97,11 @@ const OPEN = [joined(), on("channel-open"), path("direct")];
 const SENDING = [...OPEN, on("accepted"), progress(SIZE * 0.4)];
 const DELIVERED = [...SENDING, receipt(true)];
 const RELAYED = [joined(), on("channel-open"), path("relay"), on("accepted"), receipt(true)];
-const DIFFERS = [joined(), on("channel-open"), on("check-differs")];
+const differs = (attempt = ATTEMPT) => [
+  joined(true, attempt),
+  on("channel-open"),
+  on("check-differs"),
+];
 
 const links = new Map<string, Link>();
 
@@ -487,7 +491,7 @@ export const STATES: readonly DevState[] = [
         name: "Could not connect, no relay up",
         steps: [joined(false), on("stalled"), on("timeout")],
       },
-      { name: "Numbers differed", check: true, steps: DIFFERS },
+      { name: "Numbers differed", check: true, steps: differs() },
       {
         name: "Number not confirmed in time",
         check: true,
@@ -496,11 +500,28 @@ export const STATES: readonly DevState[] = [
       {
         name: "Check failed too often",
         check: true,
-        steps: [...DIFFERS, ...DIFFERS, ...DIFFERS, ...DIFFERS, ...DIFFERS],
+        steps: ["1", "2", "3", "4", "5"].flatMap(differs),
       },
       { name: "This page is older", steps: [joined(), outdated("sender")] },
       { name: "Their page is older", steps: [joined(), outdated("recipient")] },
     ]),
+  ),
+  send(2, "Numbers differed", () => sending([{ name: "Anna", check: true, steps: differs() }])),
+  send(2, "Numbers differed, opened again", () =>
+    sending([{ name: "Anna", check: true, steps: [...differs(), joined(true, "again")] }]),
+  ),
+  send(2, "Numbers differed, new number", () =>
+    sending(
+      [
+        {
+          name: "Anna",
+          check: true,
+          steps: [...differs(), joined(true, "again"), on("channel-open")],
+        },
+      ],
+      {},
+      false,
+    ),
   ),
   send(2, "Every email status", () =>
     sending(
@@ -702,6 +723,9 @@ export const STATES: readonly DevState[] = [
   ask(3, "Two links", { view: WAITING, links: 2 }),
   ask(3, "Two links, one receiving", { each: [ONE.waiting, ONE.receiving] }),
   ask(3, "Two links, a safety number to compare", { each: [ONE.waiting, ONE.number] }),
+  ask(3, "A safety number to compare after one that differed", {
+    each: [{ ...ONE.number, mismatched: true }],
+  }),
   ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
   ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),
   ask(3, "Two links, a reply held back", { each: [ONE.waiting, ONE.held] }),

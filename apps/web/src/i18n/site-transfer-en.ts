@@ -356,8 +356,12 @@ export const transfer = {
       compare: "Compare number",
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
-      differed:
-        "The numbers didn't match, so nothing was sent. Someone may have been in between. The link still works if you want to try again.",
+      differed: "Nothing was sent. The link still works if you want to try again.",
+      /** On the card from when a number differed until one matches (decision 0242). */
+      mismatched: "A safety number on this link didn't match. Someone may have been in between.",
+      /** In the dialog, over a number to compare after that. */
+      mismatchedBefore:
+        "The numbers didn't match before. Someone may be in between, so check every digit.",
       expired:
         "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
       limit: (times: number, channel?: string) =>
@@ -766,8 +770,7 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
-      differed:
-        "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
+      differed: "What they send stays held. Decline it, or wait for a new sender.",
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",

@@ -23,6 +23,8 @@ import {
   download,
   enterCode,
   FILE_OFFER,
+  MISMATCHED,
+  MISMATCHED_BEFORE,
   makeFile,
   NUMBER,
   openSender,
@@ -50,9 +52,9 @@ async function sameNumber(sender: Page, name: string, recipient: Page): Promise<
 async function differ(sender: Page, name: string, recipient: Page): Promise<void> {
   await recipient.getByRole("button", { name: "They said it differs" }).click();
   await expect(recipient.getByRole("heading", { name: "The numbers didn't match" })).toBeVisible();
-  await expect(
-    recipientRow(sender, name).getByText("The numbers didn't match, so nothing was sent."),
-  ).toBeVisible();
+  const card = recipientRow(sender, name);
+  await expect(card.getByText("Nothing was sent.")).toBeVisible();
+  await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
   await expect(takeButton(recipient)).toHaveCount(0);
 }
 
@@ -74,7 +76,7 @@ test.describe("safety number", () => {
       const seen = new Set<string>();
       new MutationObserver(() => {
         const card = document.querySelector("#recipients li:has([data-status])");
-        const mail = card?.querySelector("[data-status] + p")?.textContent?.split(" ")[0];
+        const mail = card?.querySelector("p[data-verified]")?.textContent?.split(" ")[0];
         const share = [...(card?.querySelectorAll("button[aria-label*='link for']") ?? [])];
         if (card && mail) {
           seen.add(
@@ -148,7 +150,7 @@ test.describe("safety number", () => {
     expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
   });
 
-  test("it differs: nothing is offered, and trying again gives a new number", async ({
+  test("it differs: nothing is offered, and the warning stays through later joins until a new number matches", async ({
     demo,
     leaks,
     canary,
@@ -159,11 +161,44 @@ test.describe("safety number", () => {
     const recipient = await demo.open("recipient");
     await recipient.goto(link);
     const first = await sameNumber(sender, name, recipient);
+    const dialog = checkDialog(sender, name);
+    await expect(dialog.getByText(MISMATCHED_BEFORE)).toHaveCount(0);
+    await sender.evaluate((sentence) => {
+      const g = Object.assign(globalThis, { announced: 0 });
+      new MutationObserver((changes) => {
+        for (const { type, target, addedNodes } of changes) {
+          for (const node of type === "characterData" ? [target] : addedNodes) {
+            g.announced += node.textContent?.includes(sentence) ? 1 : 0;
+          }
+        }
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    }, MISMATCHED);
     await differ(sender, name, recipient);
+    const card = recipientRow(sender, name);
+    const warning = card.getByText(MISMATCHED, { exact: true });
 
     await recipient.getByRole("button", { name: "Try again" }).click();
     const second = await sameNumber(sender, name, recipient);
     expect(second).not.toBe(first);
+    await expect(warning).toBeVisible();
+    // Heard with the title, and before the number.
+    await expect(dialog.getByRole("heading")).toHaveAccessibleDescription(MISMATCHED_BEFORE);
+    await expect(dialog).toContainText(/check every digit\.\s*\d{3} \d{3}/);
+
+    // Whoever joined leaves, and someone joins again.
+    await recipient.close();
+    await expect(dialog).toBeHidden();
+    await expect(warning).toBeVisible();
+    const other = await demo.open("other-recipient");
+    await other.goto(link);
+    await sameNumber(sender, name, other);
+    await expect(warning).toBeVisible();
+    await other.getByRole("button", { name: "They said it matches" }).click();
+    await expect(warning).toBeVisible();
+    await dialog.getByRole("button", { name: `It matches for ${name}` }).click();
+    await expect(takeButton(other)).toBeVisible();
+    await expect(warning).toHaveCount(0);
+    expect(await sender.evaluate(() => (globalThis as { announced?: number }).announced)).toBe(1);
   });
 
   test("the recipient answers from the keyboard: focus stays and the wait is announced", async ({
@@ -229,9 +264,9 @@ test.describe("safety number", () => {
     await expect(
       recipient.getByRole("heading", { name: "The numbers didn't match" }),
     ).toBeVisible();
-    await expect(
-      recipientRow(sender, name).getByText("The numbers didn't match, so nothing was sent."),
-    ).toBeVisible();
+    const card = recipientRow(sender, name);
+    await expect(card.getByText("Nothing was sent.")).toBeVisible();
+    await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
     await expect(takeButton(recipient)).toHaveCount(0);
   });
 
