@@ -120,6 +120,10 @@ test("the agent section links the template doc and the CLI's pages", () => {
   }
   assert.match(section, /--print-links > links\.tsv/);
   assert.match(section, /Don't read the links yourself/);
+  // What the model provider sees of a file the agent sends (0135 point 4).
+  assert.match(section, /You can send a file without opening it/);
+  assert.match(section, /The command you write goes to your model provider too/);
+  assert.match(section, /whoever runs the sandbox can read the file and its keys/);
   assert.match(section, /fidant request --group --wait/);
   // A send link holds its key, so it reaches the CLI from a file, never through the chat (0146).
   assert.match(section, /fidant receive <folder> < link\.txt/);

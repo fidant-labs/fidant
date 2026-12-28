@@ -51,6 +51,7 @@ import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
 import type { ErrorOf } from "../send/SendPage.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
+import type { LostFiles } from "./form-fill.ts";
 import { KeyCheck, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
 import { problemOf } from "./submit-status.ts";
 
@@ -73,6 +74,7 @@ export type SubmitPreview = {
   group?: boolean;
   file?: FileSource;
   hash?: Hash;
+  fileError?: ErrorOf<"fileError">;
   sender?: SenderState;
   number?: string;
   formChanged?: boolean;
@@ -115,6 +117,7 @@ export function SubmitPage({
   const submittedRef = useRef(false);
   // Every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
+  const [submittedSizes] = useState(() => new Set<number>());
   const {
     file: bundle,
     going,
@@ -124,10 +127,11 @@ export function SubmitPage({
     preparedRef,
     prepare,
     showPrepared,
-  } = usePrepared();
+  } = usePrepared(submittedSizes);
   // What goes: the only item, or the bundle of several.
   const file = going.length === 1 ? going[0] : bundle;
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
+  const [lost, setLost] = useState<LostFiles>(new Map());
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [fingerprint, setFingerprint] = useState<string | undefined>(undefined);
@@ -265,7 +269,7 @@ export function SubmitPage({
     submittedRef.current = preview.submitted ?? false;
     setSubmitted(submittedRef.current);
     showPrepared(preview.file, preview.hash);
-    setFileError("");
+    setFileError(preview.fileError ?? "");
     setFingerprint("q3J9xT2mVb7LkP0sWd4HfA");
     setNumber(preview.number);
     setLostServer(preview.lostServer ?? false);
@@ -288,7 +292,7 @@ export function SubmitPage({
         // A group request's one file (decision 0116, point 5).
         (groupRef.current && picked.size > MAX_GROUP_FILES_BYTES ? "groupTooBig" : "");
     setFileError(problem);
-    prepare(picked && !problem ? [picked] : [], false);
+    prepare(picked && !problem ? [picked] : [], false, (file) => loseFile(file, "file"));
     if (problem) {
       input.value = "";
     } else if (picked) {
@@ -313,6 +317,7 @@ export function SubmitPage({
     armSound();
     submittedRef.current = true;
     setSubmitted(true);
+    submittedSizes.add(payload.file.size);
     answerRef.current.resolve({ ...payload, from: name });
     // A group's page let go of the link once it had the form: it hosts it again, reads the form
     // again on that pairing and sends only if it is unchanged (0108 point 5).
@@ -329,9 +334,42 @@ export function SubmitPage({
     });
   };
 
+  /**
+   * The file chosen in field `name` can't be read any more (decision 0220). The page takes only it
+   * out of the form, stops the submission if there is one, as Remove does, and asks for it again.
+   */
+  const loseFile = (file: FileSource, name: string) => {
+    const stops = submittedRef.current;
+    const [link] = senderRef.current.recipients;
+    // A link that is used up takes no new submission, and the notice at Submit says to reload.
+    const again = stops && !(link && controllerRef.current?.usedUp(link.linkId));
+    const problem = again ? "pickedLostSubmitted" : "pickedLostField";
+    const focused = document.activeElement;
+    if (stops) {
+      unlock();
+    }
+    prepare([], false);
+    setLost((before) => new Map(before).set(file, problem));
+    setFileError(problem);
+    requestAnimationFrame(() => {
+      const input = document.getElementById(id(name));
+      if (input instanceof HTMLInputElement) {
+        // Or choosing the same file again would be no change.
+        input.value = "";
+        if (
+          !focused?.isConnected ||
+          focused.matches(":disabled") ||
+          (stops && focused === document.body)
+        ) {
+          input.focus();
+        }
+      }
+    });
+  };
+
   // Unlocks step 1 to change what is submitted, and hosts again with a new answer to wait for,
   // except for a group, whose page holds the link only from Submit (0108 point 5).
-  const onRemove = () => {
+  const unlock = () => {
     const [link] = senderRef.current.recipients;
     if (link) {
       controllerRef.current?.remove(link.linkId);
@@ -343,6 +381,10 @@ export function SubmitPage({
     if (!groupRef.current || (link && controllerRef.current?.usedUp(link.linkId))) {
       void hostHere();
     }
+  };
+
+  const onRemove = () => {
+    unlock();
     requestAnimationFrame(focusTitle);
   };
 
@@ -446,8 +488,13 @@ export function SubmitPage({
                 id={id}
                 disabled={submitted}
                 group={group}
+                lost={lost}
                 // A form of one text or choice is padded, so its size doesn't show which it is.
-                onFill={(items) => prepare(items ?? [], form.length === 1)}
+                onFill={(items = []) =>
+                  prepare(items, form.length === 1, (file) =>
+                    loseFile(file, `field-${items.indexOf(file as File)}`),
+                  )
+                }
               />
             )}
             <NameField
@@ -464,7 +511,14 @@ export function SubmitPage({
             />
             <StepActions>
               <Button
-                disabled={!file || submitted || outdated || formChanged || recipient?.locked}
+                disabled={
+                  !file ||
+                  fileStatus === "failed" ||
+                  submitted ||
+                  outdated ||
+                  formChanged ||
+                  recipient?.locked
+                }
                 onClick={onSubmit}
               >
                 {t.submit.submit}
