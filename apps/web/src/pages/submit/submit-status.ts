@@ -1,4 +1,5 @@
 import {
+  arrivalNote,
   CHECK_ATTEMPTS,
   CHECK_LIMIT,
   INTERRUPTED,
@@ -72,17 +73,10 @@ export function problemOf(
   }
 }
 
-/**
- * That the submission may have arrived, for as long as that is all the page knows: from when an
- * attempt was lost after all of it went out until one is confirmed or the submission is removed.
- */
+/** That the submission may have arrived. Changes once, at the first retry, so a screen reader hears each sentence once. */
 export function arrivalOf(r: Recipient | undefined, { status }: Submit): string | undefined {
-  // A closed link's own sentence says that it wasn't confirmed.
-  if (!r?.unconfirmed || r.status === "delivered" || r.error === LINK_CLOSED) {
-    return undefined;
-  }
-  // Changes once, at the first retry, so a screen reader hears each sentence once.
-  return r.retried ? status.earlier : status.unconfirmed;
+  const note = r && arrivalNote(r);
+  return note && status[note === "now" ? "unconfirmed" : "earlier"];
 }
 
 export function statusOf(r: Recipient | undefined, t: Submit, usedUp: boolean): string {

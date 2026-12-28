@@ -171,10 +171,47 @@ test("--secret refuses a mistyped secret that looks like an option without showi
   }
 });
 
-test("without --secret, an unknown option is still named", async () => {
-  const result = await run(["--hunter2", ...UNREACHABLE, main]);
-  assert.equal(result.code, 2);
-  assert.match(result.stderr, /Unknown option '--hunter2'/);
+test("no command shows an option it doesn't know, or the value of one it can't read", async () => {
+  for (const command of [[], ["send"], ["submit"], ["browser"], ["request"], ["receive"]]) {
+    for (const [given, says] of [
+      [["--hunter2"], "option"],
+      [["--hunter2=hunter2"], "option"],
+      [["--origin", "https://127.0.0.1:1", "--hunter2"], "option"],
+      [["-qhunter2"], "option"],
+      [["-y=hunter2"], "option"],
+      [["--wait", "--hunter2"], "--wait"],
+      [["--no-interactive=hunter2"], "--no-interactive"],
+      [["--wait=hunter2", "--origin=https://127.0.0.1:1", main], ""],
+      [["--origin=hunter2", main], ""],
+      [["--signaling=hunter2", "--origin=https://127.0.0.1:1", main], ""],
+    ] as const) {
+      const args = [...command, ...given];
+      const result = await run(args);
+      const label = args.join(" ");
+      assert.equal(result.code, 2, label);
+      assert.doesNotMatch(result.stderr + result.stdout, /hunter2|-q\b|'-='/, label);
+      if (command[0] !== "receive") {
+        assert.ok(result.stderr.includes(says), label);
+      }
+    }
+  }
+});
+
+test("an option the CLI doesn't know is told by its place on the command line", async () => {
+  for (const [args, place] of [
+    [["--hunter2", main], 1],
+    [["-yq", main], 1],
+    [["send", "--to", "Anna", main, "--hunter2"], 5],
+    [["--print-links", "browser", "--hunter2=x"], 3],
+  ] as const) {
+    const result = await run([...args]);
+    assert.ok(
+      result.stderr.startsWith(
+        `fidant: argument ${place} after "fidant" isn't an option of the CLI. It isn't shown in case it is a secret. A file whose name starts with - goes after --.\n\nUsage: `,
+      ),
+      args.join(" "),
+    );
+  }
 });
 
 test("--secret with fidant browser is refused", async () => {

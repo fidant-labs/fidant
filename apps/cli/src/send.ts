@@ -24,7 +24,7 @@ import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
 import type { SignalingServer } from "./signaling.ts";
 
 /**
- * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
+ * `unsendable`: the connection couldn't carry a secret text in one chunk, so this connection sent nothing.
  * `interrupted`: the wait ran out after a connection was lost once all of the file had gone out, so
  * it may have arrived (0223).
  * `outdated`: this CLI speaks an older frame version than the recipient's page;
@@ -33,7 +33,7 @@ import type { SignalingServer } from "./signaling.ts";
  * because another connection holds it: most likely another sender. The server doesn't say when it
  * is this CLI's own old socket (0215), so a refusal just after a lost connection doesn't count.
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
- * (sender.ts's formProblem, 0107), so nothing was sent.
+ * (sender.ts's formProblem, 0107), so this connection sent nothing.
  * `used-up`: submitting to a request, its side connected as often as one run allows (0127).
  * `too-slow`: submitting to a request, its side stopped the submission after accepting it, because
  * it took too long (0125) or its files are too large (0222), which the CLI can't tell apart.
@@ -101,8 +101,8 @@ export type SendOptions = SenderInput & {
   askPick?(field: ChoiceField, signal: AbortSignal): Promise<string>;
   /** With `target`: the connection's safety number, when the request's FORM asks for it (0120). */
   onCheckNumber?(number: string): void;
-  /** Called once per recipient, as it ends, with the outcome and `straight` the result will carry. */
-  onEnd?(name: string, outcome: SendOutcome, straight: boolean): void;
+  /** Called once per recipient, as it ends, with the outcome, `straight` and `earlier` the result will carry. */
+  onEnd?(name: string, outcome: SendOutcome, straight: boolean, earlier: boolean): void;
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
    * yet to press Receive, starting over once the file is offered; a download under way is
@@ -127,8 +127,17 @@ export type SendOptions = SenderInput & {
  */
 export type AddRecipient = (name: string) => "added" | "full" | "ended";
 
-/** How one recipient ended: `name` is "" for the unnamed link. `straight`: delivered, and all of it is known to have gone directly. */
-export type SendResult = { name: string; outcome: SendOutcome; straight: boolean };
+/**
+ * How one recipient ended: `name` is "" for the unnamed link. `straight`: delivered, and all of it
+ * is known to have gone directly. `earlier`: a connection was lost, or an abort ended it, once
+ * all of it had gone out, so that try may have arrived, however the last one ended (0244).
+ */
+export type SendResult = {
+  name: string;
+  outcome: SendOutcome;
+  straight: boolean;
+  earlier?: true;
+};
 
 /** How a recipient's transfer ended, or undefined while it can still change. */
 export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
@@ -240,7 +249,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     t.outcome = outcome;
     t.straight = straight;
     t.timer?.stop();
-    options.onEnd?.(t.name, outcome, straight);
+    options.onEnd?.(t.name, outcome, straight, t.interrupted === true);
     if (tracked.every((other) => other.outcome)) {
       done = true;
       resolve();
@@ -340,6 +349,10 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   removeLink = (linkId) => sender.remove(linkId);
   const onAbort = () => {
     for (const t of tracked) {
+      // Everything went out and only the receipt is missing: the end cuts that try off too.
+      if (t.linkId && findRecipient(sender.state(), t.linkId)?.endSent) {
+        t.interrupted = true;
+      }
       end(t, "failed");
     }
   };
@@ -410,6 +423,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       name: t.name,
       outcome: t.outcome ?? "failed",
       straight: t.straight,
+      ...(t.interrupted && { earlier: true as const }),
     }));
   } finally {
     for (const t of tracked) {
