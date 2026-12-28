@@ -76,38 +76,57 @@ export function fieldsFrom(
   return { fields };
 }
 
-/** Whether `text` is meant as a template link, on any site, whatever its template holds. */
-export const looksLikeTemplate = (text: string): boolean =>
-  /^\s*https?:\/\/[^/]+\/(?:sv\/be-om|request)\/?#t=/i.test(text);
+/** Whether `text` holds a template link, whole or not: what follows is never shown (0233 point 7). */
+export const looksLikeTemplate = (text: string): boolean => /(?:#|%23)t=/i.test(text);
+
+const STRAIGHT = 'in one pair of straight quotes (")';
 
 /**
  * Reads a template link, the address of the request page in English or Swedish with a template after
- * `#t=`, as that page does (0119 point 7). The caller compares `origin` with its own.
+ * `#t=`, as that page does (0119 point 7), so any query is ignored. The caller compares `origin`
+ * with its own.
  */
 export function readTemplateLink(
   text: string,
 ): { origin: string; template: Template } | { problem: string } {
   const url = URL.parse(text.trim());
-  if (!url || !looksLikeTemplate(url.href)) {
+  if (url && /^\/s\/[\w-]{22}$/.test(url.pathname)) {
     return {
       problem:
-        '--template takes a template link, like https://fidant.se/request#t=<JSON>, in one pair of straight quotes (").',
+        "--template was given a request link. That one goes to the sender, who opens it in a browser or gives it to fidant submit.",
+    };
+  }
+  if (
+    !url ||
+    !/^https?:$/.test(url.protocol) ||
+    !/^\/(?:sv\/be-om|request)\/?$/.test(url.pathname) ||
+    !url.hash.startsWith("#t=")
+  ) {
+    return {
+      problem: `--template takes a template link, like https://fidant.se/request#t=<JSON>, ${STRAIGHT}.`,
     };
   }
   const template = parseTemplate(url.hash);
   const fields = template && template !== "invalid" ? trimFields(template.fields) : [];
   if (!template || template === "invalid" || !formFits(fields)) {
     return {
-      problem:
-        "the template link can't be read: it was cut short or changed, or it holds something that a request can't ask for. Put it in one pair of straight quotes (\").",
+      problem: `the template link can't be read: it was cut short or changed, or it holds something that a request can't ask for. Put it ${STRAIGHT}, and write each ! in it as %21, which some shells change even there.`,
     };
   }
   return { origin: url.origin, template: { ...template, fields } };
 }
 
-/** What a template asks for, a line per field and per option, each under words of ours. */
-export const templateLines = (fields: readonly Field[]): string[] =>
-  fields.flatMap((field) => [
+/**
+ * What a template asks for, a line per field and per option, each under words of ours. The count
+ * comes last, since a long list scrolls its first lines away.
+ */
+export const templateLines = ({ fields, max }: Pick<Template, "fields" | "max">): string[] => [
+  ...fields.flatMap((field) => [
     `The template asks for: ${field.label} (${field.kind === "choice" ? (field.multi ? "one or more of these" : "one of these") : field.kind})`,
     ...(field.kind === "choice" ? field.options.map((option) => `  Option: ${option}`) : []),
-  ]);
+  ]),
+  ...(max === undefined
+    ? []
+    : [`The template stops after ${max} ${max === 1 ? "submission" : "submissions"}.`]),
+  `The template has ${fields.length} ${fields.length === 1 ? "field" : "fields"}, listed above.`,
+];

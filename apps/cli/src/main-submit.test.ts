@@ -47,7 +47,7 @@ test("fidant submit refuses a link that isn't a request link for --origin, befor
     [`https://127.0.0.1:9/s/${linkId}#BA${"A".repeat(85)}`, /fidant submit takes a request link/],
     [
       url.replace("127.0.0.1:9", "fidant.se"),
-      /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9: pass --origin https:\/\/fidant\.se/,
+      /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9\. That is another site, .*: pass --origin https:\/\/fidant\.se only/,
     ],
   ] as const) {
     const result = await run(["submit", link, ...UNREACHABLE, main]);
@@ -293,11 +293,12 @@ test("fidant request refuses a --max-size over what a group link takes", async (
 
 /**
  * Stands in for the server's floor and for the run itself, in the CLI's own process: it prints these
- * of the run's options as JSON.
+ * of the run's options as JSON. `first` runs before the CLI.
  */
-const stubRun = (options: string) => {
+const stubRun = (options: string, first = "") => {
   const preload = `
     import { registerHooks } from "node:module";
+    ${first}
     globalThis.fetch = async () => Response.json({ minimum: "0.0.1", current: "0.0.1" });
     registerHooks({
       load: (url, context, next) =>
@@ -492,10 +493,10 @@ test("fidant request refuses a template it can't use, before the server is check
     [["--template", group], /^fidant: this template is for a group: .* Add --group to go on\.\n$/],
     [["--template", link, "--hunter2"], /^fidant: argument 6 after "fidant" isn't an option /],
     [["--template", link, "hunter2"], /^fidant: can't save in the place you named: no such file /],
-    [[link], /^fidant: that is a template link, .* fidant request, after --template\.\n$/],
+    [[link], /^fidant: that is a template link, .* fidant request, after --template, /],
     [
       ["--template", link.replace(/^https:\/\/[^/]+/, "https://other.example")],
-      /^fidant: The template link is for https:\/\/other\.example, not .*: pass --origin https:\/\/other\.example /,
+      /^fidant: The template link is for https:\/\/other\.example, not .*another site.*: pass --origin https:\/\/other\.example /,
     ],
   ] as const) {
     const result = await run(["request", ...UNREACHABLE, ...args]);
@@ -532,14 +533,31 @@ test("fidant request says that options start with two hyphens when a chat made t
   }
 });
 
+test("another command given --template says whose option it is, and a file's name may start with a long dash", async () => {
+  for (const command of [[], ["send"], ["receive"], ["submit"], ["browser"]]) {
+    const result = await run([...command, "--template", templateLink()]);
+    assert.equal(result.code, EXIT.usage);
+    assert.equal(result.stderr, "fidant: --template is an option of fidant request.\n");
+  }
+  for (const command of [["send", "--print-links"], ["browser"]]) {
+    const result = await run([...command, "\u2014missing.txt"]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /\u2014missing\.txt/);
+  }
+});
+
 test("a template link given to another command is told where it belongs, and isn't shown", async () => {
   const link = templateLink();
-  for (const command of [[], ["send"], ["receive"], ["submit"], ["browser"]]) {
-    const result = await run([...command, link]);
-    assert.equal(result.code, EXIT.usage, command.join());
+  const misplaced = [[], ["send"], ["receive"], ["submit"], ["browser"], ["request"]].flatMap(
+    (command) =>
+      [link, link.replace("https://", ""), `--from=${link}`].map((arg) => [...command, arg]),
+  );
+  for (const args of misplaced) {
+    const result = await run(args);
+    assert.equal(result.code, EXIT.usage, args.join(" "));
     assert.equal(
       result.stderr,
-      "fidant: that is a template link, which says what a request asks for: give it to fidant request, after --template.\n",
+      "fidant: that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\").\n",
     );
   }
 });
@@ -729,6 +747,34 @@ const requestIn = (cwd: string, terminal: boolean, args: readonly string[], env 
     );
   });
 
+test("a template's number stops its link unless --stop-after does, and its lines go to stderr", async () => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), "fidant-main-request-")));
+  const env = stubRun(
+    "stopAfter",
+    'for (const at of ["log", "error"]) console[at] = (line) => process.stdout.write(at + ": " + line + "\\n");',
+  );
+  try {
+    for (const [max, flags, stopAfter, said] of [
+      [1, [], 1, true],
+      [8, ["--stop-after=5"], 5, false],
+      [8, ["--stop-after=20"], 20, false],
+      [undefined, [], undefined, false],
+    ] as const) {
+      const link = templateLink({ group: true, ...(max && { max }) });
+      const args = [...SIGNALING, "--group", `--template=${link}`, ...flags, "."];
+      const output = (await requestIn(cwd, true, args, env)).replaceAll("\r", "");
+      const run = JSON.parse(/log: (\{.*\})/.exec(output)?.[1] ?? "") as { stopAfter?: number };
+      assert.equal(run.stopAfter, stopAfter, output);
+      assert.match(output, /error: The template asks for: Hunter2 \(text\)\n/);
+      assert.equal(output.includes("error: The template stops after 1 submission.\n"), said);
+      assert.match(output, /error: The template has 2 fields, listed above\.\nlog: /);
+      assert.doesNotMatch(output, /log: The template/);
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test("fidant request hands its fields in the flags' order to the run, and shows texts only on a terminal without a folder", async () => {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), "fidant-main-request-")));
   const flags = ["--text=Allergies", "--file=ID", "--choice=Size\nS\nM", "--text=Note"];
@@ -771,7 +817,7 @@ test("fidant request --secret or --text saves unless stdout is a terminal and no
     const template = await output(true, `--template=${templateLink()}`);
     assert.match(
       template.replaceAll("\r", ""),
-      /The template asks for: Hunter2 \(text\)\nThe template asks for: Size \(one or more of these\)\n {2}Option: Hunter3\n {2}Option: M\n[\s\S]*Can't reach/,
+      /The template asks for: Hunter2 \(text\)\nThe template asks for: Size \(one or more of these\)\n {2}Option: Hunter3\n {2}Option: M\nThe template has 2 fields, listed above\.\n[\s\S]*Can't reach/,
     );
     // Its files need the folder, wherever the text goes.
     assert.match(await output(true, "--text=A", "--file=B"), /can't save in \.: permission denied/);

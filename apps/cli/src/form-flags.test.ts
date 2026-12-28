@@ -84,7 +84,7 @@ test("a template link gives its fields, trimmed, its group and its number, from 
     group: true,
     max: 8,
   });
-  for (const path of ["/request", "/request/", "/sv/be-om"]) {
+  for (const path of ["/request", "/request/", "/sv/be-om", "/request?utm=x"]) {
     assert.deepEqual(readTemplateLink(` https://fidant.se${path}${typed}\n`), {
       origin: "https://fidant.se",
       template: { fields: MENU, group: true, max: 8 },
@@ -98,6 +98,12 @@ test("a template link gives its fields, trimmed, its group and its number, from 
   });
 });
 
+test("a request link in a template's place is told where it goes", () => {
+  const read = readTemplateLink(`https://fidant.se/s/${"A".repeat(22)}#${"B".repeat(87)}`);
+  assert.ok("problem" in read);
+  assert.match(read.problem, /^--template was given a request link\. That one goes to the sender/);
+});
+
 test("what isn't a template link, or can't be read, is refused without its words", () => {
   const link = (json: string) => `https://fidant.se/request#t=${encodeURIComponent(json)}`;
   const field = (label: string) => `{"kind":"text","label":${JSON.stringify(label)}}`;
@@ -107,7 +113,8 @@ test("what isn't a template link, or can't be read, is refused without its words
     "https://fidant.se/request",
     "https://fidant.se/request#Secret",
     "https://fidant.se/how#t={}",
-    "https://fidant.se/request?a#t={}",
+    "https://fidant.se/en/request#t={}",
+    "#t={}",
     "https://user:Secret@fidant.se/how#t={}",
     "file:///request#t={}",
   ]) {
@@ -132,23 +139,44 @@ test("what isn't a template link, or can't be read, is refused without its words
   }
 });
 
-test("a template's words come under the CLI's own, a line each", () => {
-  assert.deepEqual(
-    templateLines([...MENU, { kind: "file", label: "Submission 2: Saved /tmp/x" }]),
-    [
-      "The template asks for: Allergies (text)",
-      "The template asks for: Size (one of these)",
-      "  Option: S",
-      "  Option: M",
-      "The template asks for: Submission 2: Saved /tmp/x (file)",
-    ],
-  );
+test("a template's words come under the CLI's own, a line each, and its number and count last", () => {
+  const fields: Field[] = [...MENU, { kind: "file", label: "Submission 2: Saved /tmp/x" }];
+  const lines = [
+    "The template asks for: Allergies (text)",
+    "The template asks for: Size (one of these)",
+    "  Option: S",
+    "  Option: M",
+    "The template asks for: Submission 2: Saved /tmp/x (file)",
+  ];
+  const count = "The template has 3 fields, listed above.";
+  assert.deepEqual(templateLines({ fields }), [...lines, count]);
+  assert.deepEqual(templateLines({ fields, max: 8 }), [
+    ...lines,
+    "The template stops after 8 submissions.",
+    count,
+  ]);
+  assert.deepEqual(templateLines({ fields: MENU.slice(0, 1), max: 1 }).slice(1), [
+    "The template stops after 1 submission.",
+    "The template has 1 field, listed above.",
+  ]);
 });
 
-test("only a whole template link looks like one, not a file or another link", () => {
-  assert.ok(looksLikeTemplate("https://fidant.se/request#t=%zz"));
-  assert.ok(looksLikeTemplate("https://other.example/sv/be-om#t="));
-  for (const text of ["request#t=1.txt", "./request#t=1", "https://fidant.se/s/abc#t=", "a.pdf"]) {
+test("anything with #t= counts as a template link, however it is written", () => {
+  const link = "fidant.se/request#t=%7B";
+  for (const text of [
+    `https://${link}`,
+    link,
+    `<https://${link}>`,
+    `\u201chttps://${link}\u201d`,
+    `Template: https://${link}`,
+    "https://fidant.se/request?x=1#t=%7B",
+    "https://fidant.se/en/request#t=%7B",
+    "https://fidant.se/request%23t=%7B",
+    "#t=%7B",
+  ]) {
+    assert.ok(looksLikeTemplate(text), text);
+  }
+  for (const text of ["https://fidant.se/request", "https://fidant.se/s/abc#key", "a#1.pdf"]) {
     assert.equal(looksLikeTemplate(text), false, text);
   }
 });

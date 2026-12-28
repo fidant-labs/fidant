@@ -57,6 +57,7 @@ import {
   templateLines,
 } from "./form-flags.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
+import { otherSite } from "./other-site.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecrets, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
 import { parseSize } from "./send-words.ts";
@@ -625,9 +626,7 @@ async function requestCommand(): Promise<never> {
   }
   const origin = checkedOrigin();
   if (read && read.origin !== origin) {
-    usageError(
-      `The template link is for ${read.origin}, not ${origin}: pass --origin ${read.origin} to make the request there.`,
-    );
+    usageError(otherSite("template", read.origin, origin, "request"));
   }
   checkSignaling();
   const waitMs = checkedWait(WAIT_MINUTES);
@@ -675,7 +674,9 @@ async function requestCommand(): Promise<never> {
   showTitle();
   if (template && isatty(2)) {
     // Its words may be a stranger's, so the person sees them before there is a link to pass on.
-    for (const line of templateLines(template.fields)) {
+    for (const line of templateLines(
+      values["stop-after"] === undefined ? template : { fields: template.fields },
+    )) {
       console.error(printable(line));
     }
   }
@@ -719,6 +720,33 @@ const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --p
 
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
+
+// A chat can turn -- into one long dash, which parseArgs takes for the start of a name.
+if (
+  command === "request" &&
+  tokens.some((t) => t.kind === "positional" && /^[\u2010-\u2015\u2212]/.test(t.value))
+) {
+  usageError(
+    "options start with two hyphens (--), and an argument you gave starts with another kind of dash. It isn't shown in case it is part of a label.",
+  );
+}
+// As for a send link above: whatever stands beside `#t=` can be a label, so none of it is shown, in
+// any argument but --template's own (0233 point 7).
+if (command !== "request" && tokens.some((t) => t.kind === "option" && t.name === "template")) {
+  usageError("--template is an option of fidant request.");
+}
+if (
+  tokens.some(
+    (t) =>
+      t.kind !== "option-terminator" &&
+      !(t.kind === "option" && t.name === "template") &&
+      looksLikeTemplate(t.kind === "option" ? `${t.name}=${t.value ?? ""}` : t.value),
+  )
+) {
+  usageError(
+    "that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\").",
+  );
+}
 
 /**
  * What parseArgs refused. Its words are kept only for an option the CLI has, when they name that
@@ -785,18 +813,6 @@ if (values.version) {
   console.log(cli.version);
   process.exit(0);
 }
-// A chat can turn -- into one long dash, which parseArgs takes for the start of a name.
-if (command === "request" && positionals.some((arg) => /^[\u2010-\u2015\u2212]/.test(arg))) {
-  usageError(
-    "options start with two hyphens (--), and an argument you gave starts with another kind of dash. It isn't shown in case it is part of a label.",
-  );
-}
-// Its labels aren't shown (0233 point 7).
-if ([requestLink ?? "", ...positionals].some(looksLikeTemplate)) {
-  usageError(
-    "that is a template link, which says what a request asks for: give it to fidant request, after --template.",
-  );
-}
 if (command === "receive") {
   await receiveCommand();
 }
@@ -813,7 +829,7 @@ if (values["max-size"] !== undefined) {
 if (values["stop-after"] !== undefined) {
   usageError("--stop-after is an option of fidant request.");
 }
-for (const flag of [...FIELD_FLAGS, "template"] as const) {
+for (const flag of FIELD_FLAGS) {
   if (values[flag]) {
     usageError(`--${flag} is an option of fidant request.`);
   }
@@ -937,9 +953,7 @@ if (requestLink !== undefined) {
     );
   }
   if (request.origin !== origin) {
-    usageError(
-      `The request link is for ${request.origin}, not ${origin}: pass --origin ${request.origin} to submit to it.`,
-    );
+    usageError(otherSite("request", request.origin, origin, "request"));
   }
 }
 

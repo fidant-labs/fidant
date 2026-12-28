@@ -1568,8 +1568,8 @@ test("with fields, stdout says which file answers which, and stderr has a line f
   ]);
   assert.equal(
     h.err(),
-    `${KEY_LINES}Signed ?contract: a?.pdf (900 B)
-ID: b.pdf (100 B)
+    `${KEY_LINES}File for Signed ?contract: a?.pdf (900 B)
+File for ID: b.pdf (100 B)
 From Anna (not verified)
 Received 900 B of 1.0 kB (90%)
 Received 1.0 kB of 1.0 kB (100%)
@@ -1590,7 +1590,10 @@ test("one field given prints its label too, and speaks of one file", async (t) =
   save(h);
   assert.equal(await h.code, EXIT.delivered);
   assert.deepEqual(h.out, [URL_LINE, "File\t/tmp/in/a.txt"]);
-  assert.equal(h.err(), `${OFFERED}File: a.txt (10 B)\n${SAVED.slice(SAVED.indexOf("From Anna"))}`);
+  assert.equal(
+    h.err(),
+    `${OFFERED}File for File: a.txt (10 B)\n${SAVED.slice(SAVED.indexOf("From Anna"))}`,
+  );
 });
 
 test("with several fields, one question covers the files, and a no declines them", async (t) => {
@@ -1686,7 +1689,7 @@ test("--group with fields prints each submission's files together, and counts fi
   const before = h.err();
   assert.match(
     before,
-    /\nSubmission 2: Contract: a\.pdf \(900 B\)\nSubmission 2: ID: b\.pdf \(100 B\)\n$/,
+    /\nSubmission 2: File for Contract: a\.pdf \(900 B\)\nSubmission 2: File for ID: b\.pdf \(100 B\)\n$/,
   );
   // Both end in the same turn.
   void h.run(1).finish({ type: "saved", paths: ["/tmp/in/a (1).pdf", "/tmp/in/b (1).pdf"] });
@@ -1780,7 +1783,7 @@ test("a mixed form prints each item under its label in the form's order, saved o
     h.finish(end as unknown as ReceiverEnd);
     assert.equal(await h.code, EXIT.delivered);
     assert.deepEqual(h.out, [URL_LINE, ...lines]);
-    assert.equal(h.err(), `${KEY_LINES}ID: id.pdf (100 B)\nChecksum matched.\n${saved}`);
+    assert.equal(h.err(), `${KEY_LINES}File for ID: id.pdf (100 B)\nChecksum matched.\n${saved}`);
   }
 });
 

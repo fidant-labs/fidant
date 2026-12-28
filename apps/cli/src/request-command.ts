@@ -515,7 +515,7 @@ export function reporter(
         size = event.size;
         for (const [i, file] of thing === "secret" ? [] : event.files.entries()) {
           if (labels) {
-            log(`${labels[i]}: ${file.name} (${formatBytes(file.size)})`);
+            log(`File for ${labels[i]}: ${file.name} (${formatBytes(file.size)})`);
           } else {
             log(`File: ${file.name}`);
             log(`Size: ${formatBytes(file.size)}`);
