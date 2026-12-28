@@ -274,8 +274,10 @@ const numberLine = (page: Page, key: number) => page.locator(`[data-status="requ
 const NUMBER_MATCHED = "You said the safety number matches.";
 const NUMBER_DIFFERS = "What they send stays held.";
 const NUMBER_DIFFERS_MATCH =
-  "The key fingerprint matches, but you said that the safety number differs. What they send stays held until you confirm a number.";
-const NUMBER_DIFFERS_LATE = "This had already started to arrive.";
+  "The key fingerprint matches, but you said that the safety number differs, so this stays held. Press Compare number to check again, or Decline.";
+const NUMBER_DIFFERS_ARRIVING = "This had already started to arrive.";
+const NUMBER_DIFFERS_ARRIVED = "This stays held, and it can't be released any more.";
+const SAVED_FROM_IT = "If you saved a file from it, don't open it yet.";
 const NUMBER_UNANSWERED =
   "Compare the safety number with the sender before you take what they send.";
 
@@ -3016,16 +3018,66 @@ test("a number that differs while the file arrives holds it once it is in", asyn
   await expect(page.getByRole("progressbar", { name: "Download progress" })).toBeVisible();
   await page.getByRole("button", { name: "Compare number for Person 1" }).click();
   await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
-  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_LATE);
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_ARRIVING);
 
   await sender.evaluate(() => (globalThis as { release?: () => void }).release?.());
-  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible();
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_ARRIVED);
+  await expect(numberLine(page, 0)).not.toContainText(SAVED_FROM_IT);
   await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
   await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
-  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_LATE);
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toHaveCount(0);
   await page.getByRole("button", { name: "Remove Person 1" }).click();
   await page.getByRole("button", { name: "Clear anyway" }).click();
   await expect(numberLine(page, 0)).toHaveCount(0);
+});
+
+test("a number that differs after Receive holds the save dialog until one matches", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Disk image");
+  const page = await demo.open("recipient");
+  await page.context().addInitScript(fakeSavePicker);
+  const link = await ask(page, "file", label, "number");
+  await page.evaluate(() => Object.assign(globalThis, { saved: [] }));
+  const saved = () => page.evaluate(() => (globalThis as { saved?: string[] }).saved);
+  const dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
+  try {
+    // One byte over what the page takes unasked, so Receive takes it and a save dialog opens.
+    const big = join(dir, "big.bin");
+    await writeFile(big, "");
+    await truncate(big, maxGroupBundleBytes([{ kind: "file", label }]) + 1);
+    const sender = await openSubmit(demo, link, "sender", (p) => p.addInitScript(breakableSender));
+    const dialog = checkDialog(page, "Person 1");
+    await requesterNumber(page, "Person 1");
+    await dialog.getByRole("button", { name: "Not now" }).click();
+    await fingerprint(page).fill(await unsentFingerprint(sender));
+    await sender.getByLabel(label).setInputFiles(big);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    const receive = page.getByRole("button", { name: "Receive", exact: true });
+    await expect(receive).toBeEnabled();
+
+    // The list of what was sent, which opens the dialog, comes after the answer.
+    await sender.evaluate(() => Object.assign(globalThis, { held: true }));
+    await receive.click();
+    await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+    await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+    await sender.evaluate(() => (globalThis as { release?: () => void }).release?.());
+    const save = page.getByRole("button", { name: /^Save/ });
+    await expect(save).toBeDisabled();
+    expect(await saved()).toEqual([]);
+
+    await page.getByRole("button", { name: "Compare number for Person 1" }).click();
+    await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+    await save.click();
+    await expect.poll(saved).toContain("pick");
+    await expect(
+      page.getByText("We checked it: this is exactly the file that was sent."),
+    ).toBeVisible({ timeout: 60_000 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a received text is hidden again while a pasted fingerprint is wrong", async ({
