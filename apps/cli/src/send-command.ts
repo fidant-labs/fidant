@@ -65,6 +65,9 @@ const RETRY = "Run fidant submit again to retry.";
 /** Ends every line but a delivery's or a closed link's once a try was lost after all of it had gone out (0244). */
 const EARLIER = "An earlier try may have arrived, so ask them before you send it again.";
 
+/** What a signal says in its place, since the try it cut off can be the one. */
+const MAYBE = "What you sent may have arrived, so ask them before you send it again.";
+
 /** `line`, or with `earlier` what is still true of it, and EARLIER in place of any advice to retry. */
 function withEarlier(line: string, outcome: SendOutcome, earlier: boolean, files: boolean): string {
   if (!earlier || outcome === "delivered" || outcome === "closed" || outcome === "interrupted") {
@@ -413,7 +416,7 @@ export async function runSend(
           log(`${name}: ${namedMessageFor(outcome, what(), upgrade(), straight, earlier)}`);
         }
         if (earlier && stopped !== undefined) {
-          unsaid.push(named ? `${name}: ${EARLIER}` : EARLIER);
+          unsaid.push(named ? `${name}: ${MAYBE}` : MAYBE);
         }
         ended += 1;
         // The run ends once every recipient has, even with a Name: line open (0070, 0080).

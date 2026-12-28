@@ -99,7 +99,7 @@ import {
   createSenderController,
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
-import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
+import { arrivalNote, findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
@@ -391,8 +391,10 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       return;
     }
     fileGone = true;
+    // Where a try may have arrived, the run's end asks to check that first.
+    const maybe = controller.state().recipients.some(arrivalNote);
     log(
-      "A file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.",
+      `A file changed or went away, so it can't be sent any more. Links that haven't got it no longer work${maybe ? "" : "; run the CLI again"}.`,
     );
     controller.fileLost();
   };

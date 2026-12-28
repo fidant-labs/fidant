@@ -743,6 +743,30 @@ test("quitting prints the summary, then returns only after the socket closed", {
   assert.deepEqual(fake.exits, []);
 });
 
+test("quitting once everything went out, before the receipt, says in the summary that it may have arrived", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  let given: Parameters<MenuIo["createSender"]>[0] | undefined;
+  const fake = fakeIo(async (options) => {
+    given = options;
+    return held.createSender(options);
+  });
+  const { ran } = await startedMenu(fake);
+  const [anna] = held.recipients;
+  assert.ok(anna);
+  given?.onChange?.({ recipients: [{ ...anna, status: "receiving", endSent: true }] });
+  // The first asks whether to quit while sending.
+  fake.stdin.emit("data", Buffer.from("q"));
+  fake.stdin.emit("data", Buffer.from("q"));
+  held.release();
+  assert.equal(await ran, 1);
+  assert.match(
+    fake.screen.at(-1) ?? "",
+    /^Anna: .*\n {2}What you sent may have arrived\. Ask Anna before you send it again\.\n$/m,
+  );
+});
+
 test("a change or a log while the close is held paints nothing on the main screen", {
   timeout: 5000,
 }, async () => {

@@ -594,7 +594,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       for (const recipient of senderState?.recipients ?? []) {
         stdout.write(
           `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n${noteLines(
-            recipient,
+            // The close above cuts off a try that waits only for its receipt.
+            recipient.endSent ? { ...recipient, unconfirmed: true } : recipient,
             plain,
           )
             .map((line) => `  ${line}\n`)

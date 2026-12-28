@@ -346,11 +346,8 @@ test("a delivery's end line says that it went straight only when it did", () => 
 const EARLIER = "An earlier try may have arrived, so ask them before you send it again.";
 const AGAIN = `${"B".repeat(21)}A`;
 
-/** Takes everything on `peer`, then loses the connection before the receipt. */
-async function loseReceipt(
-  peer: Awaited<ReturnType<typeof joined>>["peer"],
-  channel: RTCDataChannel,
-) {
+/** Takes everything on `peer`, and sends no receipt. */
+async function takeAll(peer: Awaited<ReturnType<typeof joined>>["peer"], channel: RTCDataChannel) {
   let frames = 0;
   const send = channel.send.bind(channel) as (data: Uint8Array) => void;
   Object.assign(channel, {
@@ -365,7 +362,12 @@ async function loseReceipt(
     await tick();
   }
   await tick();
-  peer.onClose?.("channel-closed");
+}
+
+/** The same, then loses the connection. */
+async function loseReceipt(...taken: Parameters<typeof takeAll>) {
+  await takeAll(...taken);
+  taken[0].onClose?.("channel-closed");
 }
 
 test("a decline after a try that lost its receipt says that the earlier one may have arrived", async (t) => {
@@ -404,17 +406,41 @@ test("a delivery after a try that lost its receipt says nothing of it", async (t
   assert.doesNotMatch(run.err.text, /may have arrived/);
 });
 
-for (const isTTY of [false, true]) {
-  test(`a signal after a try that lost its receipt says on a line of its own that it may have arrived${isTTY ? " (a terminal)" : ""}`, async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    const s = signals();
-    const run = await joined({ paths: [join(dir, "file.txt")] }, isTTY, undefined, s.events);
-    await loseReceipt(run.peer, acceptingChannel(run.secret, ATTEMPT, 1));
-    s.emitter.emit("SIGINT", "SIGINT");
-    assert.equal(await run.code, 130);
-    assert.ok(run.err.text.endsWith(`\n${EARLIER}\n`), run.err.text);
-  });
+for (const [when, take] of [
+  ["after a try that lost its receipt", loseReceipt],
+  ["before the receipt of a try that sent everything", takeAll],
+] as const) {
+  for (const isTTY of [false, true]) {
+    test(`a signal ${when} says on a line of its own that it may have arrived${isTTY ? " (a terminal)" : ""}`, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const s = signals();
+      const run = await joined({ paths: [join(dir, "file.txt")] }, isTTY, undefined, s.events);
+      await take(run.peer, acceptingChannel(run.secret, ATTEMPT, 1));
+      s.emitter.emit("SIGINT", "SIGINT");
+      assert.equal(await run.code, 130);
+      assert.ok(
+        run.err.text.endsWith(
+          "\nWhat you sent may have arrived, so ask them before you send it again.\n",
+        ),
+        run.err.text,
+      );
+    });
+  }
 }
+
+test("a signal while the file is on its way says nothing of an arrival", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = signals();
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false, undefined, s.events);
+  // No credit, so no CHUNK goes out.
+  run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT), openInfo());
+  while (!run.err.text.includes("Sending…")) {
+    await tick();
+  }
+  s.emitter.emit("SIGINT", "SIGINT");
+  assert.equal(await run.code, 130);
+  assert.doesNotMatch(run.err.text, /may have arrived/);
+});
 
 test("no end line but a delivery's or a closed link's leaves out an earlier try that may have arrived, or says to just retry", () => {
   for (const outcome of [

@@ -129,8 +129,8 @@ export type AddRecipient = (name: string) => "added" | "full" | "ended";
 
 /**
  * How one recipient ended: `name` is "" for the unnamed link. `straight`: delivered, and all of it
- * is known to have gone directly. `earlier`: a connection was lost once all of it had gone out, so
- * that try may have arrived, however the last one ended (0244).
+ * is known to have gone directly. `earlier`: a connection was lost, or an abort ended it, once
+ * all of it had gone out, so that try may have arrived, however the last one ended (0244).
  */
 export type SendResult = {
   name: string;
@@ -349,6 +349,10 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   removeLink = (linkId) => sender.remove(linkId);
   const onAbort = () => {
     for (const t of tracked) {
+      // Everything went out and only the receipt is missing: the end cuts that try off too.
+      if (t.linkId && findRecipient(sender.state(), t.linkId)?.endSent) {
+        t.interrupted = true;
+      }
       end(t, "failed");
     }
   };
