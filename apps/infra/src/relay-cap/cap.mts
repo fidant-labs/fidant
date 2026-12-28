@@ -279,12 +279,18 @@ export async function runCap(deps: CapDeps, config: CapConfig, now: Date): Promi
     counts[box] = await deps.boxTraffic(box, monthStart(now), now);
   }
   const { state, total, overageUsd, ports } = decide(previous, monthOf(now), counts, config);
+  // Saved before closing and after opening, so a run that stops halfway leaves a state that says capped.
+  if (ports === "capped") {
+    await deps.writeState(JSON.stringify(state));
+  }
   if (ports !== "keep") {
     for (const { box, openPorts, cappedPorts } of config.boxes) {
       await deps.putPorts(box, ports === "capped" ? cappedPorts : openPorts);
     }
   }
-  await deps.writeState(JSON.stringify(state));
+  if (ports !== "capped") {
+    await deps.writeState(JSON.stringify(state));
+  }
   deps.log(metricLine(total, now));
   deps.log(overageLine(overageUsd, now));
 }
