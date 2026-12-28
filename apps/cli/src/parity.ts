@@ -61,7 +61,7 @@ export const OTHER_GAPS: readonly Gap[] = [
   },
   {
     issue: null,
-    why: "Once fidant request --group has ended, it doesn't tell a late sender that the link has closed, as the request page does while it is open (0227 point 9).",
+    why: "fidant request --group never tells a late sender that the link has closed, neither while it finishes the submissions under way nor once it has ended, as the request page does while it is open (0227 point 9).",
   },
   {
     issue: null,
