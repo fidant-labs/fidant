@@ -807,7 +807,10 @@ export const transfer = {
       differed: "What they send stays held. Decline it, or wait for a new sender.",
       /** The typed key fingerprint matches (decision 0245). */
       differedMatch:
-        "The key fingerprint matches, but you said that the safety number differs, so this stays held. Press Compare number to check again, or Decline.",
+        "The key fingerprint matches, but you said that the safety number differs, so this stays held.",
+      compareAgain: "Press Compare number to check again.",
+      /** While the offer shows Decline. */
+      compareOrDecline: "Press Compare number to check again, or Decline.",
       differedArriving:
         "This had already started to arrive. It stays held until you compare the number again and it matches. If you chose where to save it, don't open it before then.",
       /** Once it has arrived: the first only while something is held, the last only when a file was saved. */

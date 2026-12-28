@@ -558,6 +558,11 @@ export function ReceivePage({
           });
         };
         const pick = () => {
+          // The number was said to differ since Receive (decision 0245).
+          if (holdRef.current) {
+            ask();
+            return;
+          }
           state.save = undefined;
           // First thing: the save dialog or folder picker needs the click's activation.
           const pending = folder
@@ -589,12 +594,7 @@ export function ReceivePage({
             },
           );
         };
-        // The number was said to differ since Receive (decision 0245).
-        if (holdRef.current) {
-          ask();
-        } else {
-          pick();
-        }
+        pick();
       });
     const startReceiving = (offer: Offer, bytes: number) => {
       timeLeft = etaTracker(offer.size);
@@ -1016,6 +1016,7 @@ export function ReceivePage({
           check={false}
           sent={view.s === "receiving" ? share(view.bytes, view.offer.size) : 0}
           stopped={view.s === "declined" ? "opened" : undefined}
+          held={holdsBack({ view, held: holdFile })}
         />
       )}
       {/* A new key per step makes its heading a new node, so moving focus there is announced. */}

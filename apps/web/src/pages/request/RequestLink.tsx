@@ -308,7 +308,7 @@ export function RequestLink({
       : (late ??
         (mine?.said === false
           ? result === "match" && comparable
-            ? a.number.differedMatch
+            ? `${a.number.differedMatch} ${view?.s === "offer" ? a.number.compareOrDecline : a.number.compareAgain}`
             : a.number.differed
           : mine?.number !== undefined
             ? a.number.unanswered

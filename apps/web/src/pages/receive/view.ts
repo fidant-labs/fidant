@@ -157,8 +157,13 @@ export function barOf(t: TransferText, view: View, held = false) {
         return [bar.stopped, undefined];
     }
   })();
-  const progress =
-    view.s === "done" ? 1 : view.s === "receiving" ? share(view.bytes, view.offer.size) : 0;
+  const progress = holds
+    ? 0
+    : view.s === "done"
+      ? 1
+      : view.s === "receiving"
+        ? share(view.bytes, view.offer.size)
+        : 0;
   return { main, sub, done, waiting, progress };
 }
 

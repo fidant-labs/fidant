@@ -719,7 +719,9 @@ export const transfer: TransferText = {
       matched: "Du sa att kontrollnumret stämmer.",
       differed: "Det de skickar hålls kvar. Avböj det, eller vänta på en ny avsändare.",
       differedMatch:
-        "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig, så det här hålls kvar. Tryck på Jämför nummer för att jämföra igen, eller på Tacka nej.",
+        "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig, så det här hålls kvar.",
+      compareAgain: "Tryck på Jämför nummer för att jämföra igen.",
+      compareOrDecline: "Tryck på Jämför nummer för att jämföra igen, eller på Tacka nej.",
       differedArriving:
         "Det här hade redan börjat komma fram. Det hålls kvar tills du jämför numret igen och det stämmer. Om du valde var det ska sparas, öppna det inte innan dess.",
       differedArrived: "Det här hålls kvar och kan inte släppas fram längre.",

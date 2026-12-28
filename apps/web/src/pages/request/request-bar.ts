@@ -63,9 +63,11 @@ export function requestBar(t: TransferText, links: readonly BarLink[]) {
   ).length;
   const done = count === links.length;
   const counted = t.request.bar.count(count, links.length);
-  const bars = links.map(({ pages }) => pages.map(({ view }) => barOf(t, view)));
+  const bars = links.map(({ pages }) => pages.map(({ view, held }) => barOf(t, view, held)));
   const gone = links.map((link, i) =>
-    link.done ? 1 : Math.max(0, ...(bars[i] ?? []).map(({ progress }) => progress)),
+    link.done && !link.pages.some(holdsBack)
+      ? 1
+      : Math.max(0, ...(bars[i] ?? []).map(({ progress }) => progress)),
   );
   // A group may have stopped with nothing received, so it says nothing was checked.
   const checked = links.some(({ group }) => group) ? undefined : t.receive.bar.checked;

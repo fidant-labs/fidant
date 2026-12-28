@@ -274,7 +274,7 @@ const numberLine = (page: Page, key: number) => page.locator(`[data-status="requ
 const NUMBER_MATCHED = "You said the safety number matches.";
 const NUMBER_DIFFERS = "What they send stays held.";
 const NUMBER_DIFFERS_MATCH =
-  "The key fingerprint matches, but you said that the safety number differs, so this stays held. Press Compare number to check again, or Decline.";
+  "The key fingerprint matches, but you said that the safety number differs, so this stays held. Press Compare number to check again";
 const NUMBER_DIFFERS_ARRIVING = "This had already started to arrive.";
 const NUMBER_DIFFERS_ARRIVED = "This stays held, and it can't be released any more.";
 const SAVED_FROM_IT = "If you saved a file from it, don't open it yet.";
@@ -2974,13 +2974,14 @@ test("a number that differs holds the file though the pasted fingerprint matches
   await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
   await fingerprint(page).fill(await unsentFingerprint(sender));
   await expect(result(page, MATCH)).toBeVisible();
-  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_MATCH);
+  await expect(numberLine(page, 0)).toHaveText(`${NUMBER_DIFFERS_MATCH}.`);
 
   await chooseFor(sender, label, file);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
   const receive = page.getByRole("button", { name: "Receive", exact: true });
   await expect(receive).toBeDisabled();
   await expect(page.getByRole("button", { name: "Decline" })).toBeEnabled();
+  await expect(numberLine(page, 0)).toHaveText(`${NUMBER_DIFFERS_MATCH}, or Decline.`);
 
   // Asking again isn't an answer: held while the dialog is open, and after Not now.
   await page.getByRole("button", { name: "Compare number for Person 1" }).click();
@@ -3066,6 +3067,7 @@ test("a number that differs after Receive holds the save dialog until one matche
     await sender.evaluate(() => (globalThis as { release?: () => void }).release?.());
     const save = page.getByRole("button", { name: /^Save/ });
     await expect(save).toBeDisabled();
+    await expect(numberLine(page, 0)).toHaveText(`${NUMBER_DIFFERS_MATCH}.`);
     expect(await saved()).toEqual([]);
 
     await page.getByRole("button", { name: "Compare number for Person 1" }).click();

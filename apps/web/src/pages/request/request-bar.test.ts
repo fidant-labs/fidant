@@ -74,6 +74,9 @@ test("one link's bar says what its receive page does, a file not saved yet inclu
   for (const view of [{ s: "offer", offer } as const, arrived(), text]) {
     assert.deepEqual(says([held(1, view)]), ["The reply is held", undefined, undefined]);
     assert.equal(requestBar(en, [held(1, view)])?.done, false);
+    assert.equal(requestBar(en, [held(1, view)])?.progress, 0);
+    const two = [done(2, true), held(1, view, { done: view.s === "done" })];
+    assert.equal(requestBar(en, two)?.progress, 0.5);
   }
   assert.equal(requestBar(en, [done(1)])?.done, false);
   assert.equal(requestBar(en, [done(1, true)])?.done, true);
