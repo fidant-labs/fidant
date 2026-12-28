@@ -5,7 +5,7 @@
 // Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
 // fidant submit (0063) hands out no link: it sends on a request link, never with the menu.
 
-import { fstatSync, statSync, writeFileSync } from "node:fs";
+import { fstatSync, statSync, writeSync } from "node:fs";
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_NAME } from "./menu-state.ts";
 import { errorReason, hasUnprintable } from "./printable.ts";
@@ -22,20 +22,25 @@ function isNull(): boolean {
 
 /** Writes a link's line to stdout, and throws when nobody can read it there (0252). */
 export function writeLink(line: string): void {
+  let rest = Buffer.from(`${line}\n`);
   try {
     if (isNull()) {
       throw new Error("stdout is closed or goes to /dev/null");
     }
-    writeFileSync(1, `${line}\n`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EAGAIN") {
-      // A full pipe, whose reader is only slow: this waits for it.
-      console.log(line);
-      return;
+    // Never past a line that still waits in the stream below.
+    while (rest.length > 0 && process.stdout.writableLength === 0) {
+      rest = rest.subarray(writeSync(1, rest));
     }
-    throw new Error(
-      `the link can't be written to stdout, so nobody can open it: ${errorReason(error)}`,
-    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EAGAIN") {
+      throw new Error(
+        `the link can't be written to stdout, so nobody can open it: ${errorReason(error)}`,
+      );
+    }
+  }
+  if (rest.length > 0) {
+    // A full pipe, whose reader is only slow: the stream waits for it with what is left of the line.
+    process.stdout.write(rest);
   }
 }
 

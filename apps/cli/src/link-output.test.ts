@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import {
@@ -219,22 +220,32 @@ for (const [to, said] of [
   });
 }
 
-test("links wait for a reader that is slower than the pipe is big", async () => {
-  const code = `
-    process.stdout.on("error", () => {});
-    const { writeLink } = await import(${JSON.stringify(new URL("./link-output.ts", import.meta.url).href)});
-    for (let n = 0; n < 1000; n++) {
-      writeLink("x".repeat(200));
-    }
-  `;
-  const { stdout } = await promisify(execFile)("sh", [
-    "-c",
-    '"$0" --input-type=module --eval "$1" | (sleep 0.5; wc -l)',
-    process.execPath,
-    code,
-  ]);
-  assert.equal(stdout.trim(), "1000");
-});
+for (const [stdout, reader] of [
+  // A parent that runs the CLI from Node gives it a socket, sh a pipe.
+  ["a pipe", ["sh", "-c", '"$0" "$@" | (sleep 0.5; cat)']],
+  ["a socket", []],
+] as const) {
+  test(`every link arrives whole and in order at a reader slower than ${stdout} is big`, async () => {
+    const lines = Array.from({ length: 1000 }, (_, n) => `${n}${"x".repeat(3000)}`);
+    const code = `
+      process.stdout.on("error", () => {});
+      const { writeLink } = await import(${JSON.stringify(new URL("./link-output.ts", import.meta.url).href)});
+      for (let n = 0; n < 1000; n++) {
+        writeLink(n + "x".repeat(3000));
+      }
+    `;
+    const [file = "", ...args] = [
+      ...reader,
+      process.execPath,
+      "--input-type=module",
+      "--eval",
+      code,
+    ];
+    const child = spawn(file, args, { stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.ok((await text(child.stdout)) === `${lines.join("\n")}\n`, "the lines, unchanged");
+  });
+}
 
 test("a link written to a file is one line in it, after what was there", () => {
   const out = execFileSync("sh", [
