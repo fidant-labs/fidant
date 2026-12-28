@@ -80,6 +80,9 @@ export const holdsUnsaved = (view: View): boolean =>
   view.s === "done" &&
   view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) === true;
 
+/** Problems of the link itself: whoever received what was sent sees them too, on opening it again. */
+const LINK_PROBLEMS: ReadonlySet<ProblemKey> = new Set(["unknown", "unbound", "used", "busy"]);
+
 /** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. */
 export function barOf(t: TransferText, view: View) {
   const { bar } = t.receive;
@@ -109,7 +112,7 @@ export function barOf(t: TransferText, view: View) {
         return [t.receive.sent.declinedTitle, undefined];
       case "refused":
       case "failed":
-        return [bar.stopped, undefined];
+        return [LINK_PROBLEMS.has(view.problem) ? bar.link : bar.stopped, undefined];
     }
   })();
   const progress =

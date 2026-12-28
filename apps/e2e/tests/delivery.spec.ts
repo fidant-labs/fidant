@@ -479,6 +479,9 @@ test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, 
   const reopened = await demo.open("reopened");
   await reopened.goto(link);
   await expect(reopened.getByText("This link has already been used")).toBeVisible();
+  // It may be the person who received it, so the bar doesn't say that nothing was.
+  await expect(reopened.getByText("The link can't be used now")).toBeVisible();
+  await expect(reopened.getByText("Not received")).toHaveCount(0);
 
   // Well formed, but no sender hosts it: the server refuses.
   const unlistedSecret = canaryKey(canary.fork("unlisted secret")).text;

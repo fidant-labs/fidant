@@ -807,7 +807,7 @@ export function ReceivePage({
     } else if (view.s === "save") {
       notify(words.saveTitle, words.saveBody);
     } else if (view.s === "failed" || view.s === "refused") {
-      notify(words.stoppedTitle, words.stoppedBody);
+      notify(barOf(t, view).main, words.stoppedBody);
     }
   }, [view.s]);
   // The safety number needs the recipient once it shows, before they said what the sender read.

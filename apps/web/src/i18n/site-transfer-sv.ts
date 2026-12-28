@@ -514,6 +514,7 @@ export const transfer: TransferText = {
       save: "Välj var du vill spara",
       checked: "Kontrollerat och oförändrat",
       stopped: "Inte mottaget",
+      link: "Länken går inte att använda nu",
     },
     notify: {
       checkTitle: "Kontrollnumret är klart",
@@ -528,7 +529,6 @@ export const transfer: TransferText = {
           : secrets === 1
             ? "Öppna fliken för att se den."
             : "Vi har kontrollerat det: det här är exakt det som skickades.",
-      stoppedTitle: "Inte mottaget",
       stoppedBody: "Öppna fliken för att se varför.",
     },
     whatHappened: "Vad som hände",

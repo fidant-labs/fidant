@@ -585,6 +585,8 @@ export const transfer = {
       save: "Choose where to save",
       checked: "Checked, exactly as sent",
       stopped: "Not received",
+      /** For a link that is used, busy or not active: whoever received what was sent can read it too. */
+      link: "The link can't be used now",
     },
     // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
     notify: {
@@ -600,7 +602,6 @@ export const transfer = {
           : secrets === 1
             ? "Open the tab to see it."
             : "We checked it: this is exactly what was sent.",
-      stoppedTitle: "Not received",
       stoppedBody: "Open the tab to see why.",
     },
     whatHappened: "What happened",
