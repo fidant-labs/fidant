@@ -241,6 +241,18 @@ async function requesterNumber(page: Page, name: string): Promise<string> {
   return (await number.textContent()) ?? "";
 }
 
+/** The submit page's own question, which holds the answer until "It matches" (decision 0127). */
+const submitDialog = (sender: Page) =>
+  sender.getByRole("dialog", { name: "Compare the safety number" });
+
+/** Presses "It matches" in the submit page's question. */
+const submitterMatches = (sender: Page) =>
+  submitDialog(sender).getByRole("button", { name: "It matches" }).click();
+
+/** The number on a one-person card, for the sender to ask for (decision 0127 point 6). */
+const readOut = (card: Page | Locator) =>
+  card.getByText("If the sender asks for it, read it to them by phone or in person.");
+
 /** A card's safety-number line, by its card key, counted from 0 in the order the links were added. */
 const numberLine = (page: Page, key: number) => page.locator(`[data-status="request-${key}"]`);
 const NUMBER_MATCHED = "You said the safety number matches.";
@@ -509,6 +521,86 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Key fingerprint:");
     expect(ended.stdout, "nothing on stdout").toBe("");
+  });
+
+  test.describe("with --check on fidant submit", () => {
+    // fidant submit takes --check, and fidant request shows every connection's number, after
+    // 0.28.0 (decision 0127).
+    needsCliAfter("0.28.0");
+
+    for (const key of ["y", "n"]) {
+      test(`fidant submit --check asks before it sends, and ${key} ${key === "y" ? "sends the file" : "sends nothing"}`, async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const file = makeFile(leaks, canary, 30_001);
+        const label = makeLabel(leaks, canary, "Tax return");
+        const page = await demo.open("recipient");
+        const link = await ask(page, "file", label);
+        const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+        const [path = ""] = await written([file]);
+        const out = join(dir, "out");
+        const terminal = startMenu(proxy.origin, proxy.cert, path, {
+          args: ["submit", "--check", requestAt(proxy, link)],
+          wrap: `exec "$@" >${shellQuote(out)}`,
+        });
+        try {
+          const [, number] = await terminal.waitFor(/Safety number: (\d{3} \d{3})\s/);
+          await expect(page.getByText(NUMBER)).toHaveText(number ?? "");
+          await terminal.waitFor(/Press y if it is the same number, n if it differs\./);
+          await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+          await terminal.press(key);
+          if (key === "y") {
+            expect(sha256Hex(await downloadItem(page, file))).toBe(sha256Hex(file.bytes));
+          }
+          const { code } = await terminal.exited;
+          expect(code, terminal.screen()).toBe(key === "y" ? 0 : 1);
+          if (key === "n") {
+            expect(terminal.screen()).toContain("The safety numbers differ, so nothing was sent.");
+            await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+          }
+        } finally {
+          await captureTerminals(leaks, { "cli --check": terminal }, out, [label]);
+        }
+      });
+    }
+
+    test("fidant submit --check compares with the number fidant request shows on every run", async ({
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      const file = makeFile(leaks, canary, 30_001);
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const folder = await realpath(await mkdtemp(join(dir, "in-")));
+      const requesting = startCli(proxy.origin, proxy.cert, folder, {
+        yes: false,
+        args: ["request"],
+      });
+      track(requesting, [file.name]);
+      const theirs = printed(requesting, /^Safety number: (\d{3} \d{3})$/m);
+      const link = await printed(requesting, /^(https:\S+)$/m, "stdout");
+      const proxyB = await recordingProxy("cli-b", {
+        sends: ["host", "relay", "refuse", "path"],
+      });
+      const [path = ""] = await written([file]);
+      const out = join(dir, "out");
+      const terminal = startMenu(proxyB.origin, proxyB.cert, path, {
+        args: ["submit", "--check", requestAt(proxyB, link)],
+        wrap: `exec "$@" >${shellQuote(out)}`,
+      });
+      try {
+        await terminal.waitFor(/Press y if it is the same number, n if it differs\./);
+        expect(terminal.screen()).toContain(`Safety number: ${await theirs}`);
+        await terminal.press("y");
+        expect((await terminal.exited).code, terminal.screen()).toBe(0);
+        expect((await requesting.exited).code).toBe(0);
+      } finally {
+        await captureTerminals(leaks, { "cli --check": terminal }, out, []);
+      }
+    });
   });
 
   test("a CLI that stops before the file is taken pins nothing, so the next one is served", async ({
@@ -1618,6 +1710,7 @@ test.describe("submitting to a request with the CLI", () => {
         await expect.poll(() => terminal.output().slice(mark)).toContain("y");
 
         const sender = await submitOnPage(demo, link.trimEnd(), file, from);
+        await submitterMatches(sender);
         const number = submission(sender).getByText(NUMBER);
         await expect(number).toBeVisible();
         const [, ours] = await terminal.waitFor(/Safety number: (\d{3} \d{3})\s/);
@@ -1662,7 +1755,7 @@ test.describe("submitting to a request with the CLI", () => {
           "--check",
         );
         const link = await stdout();
-        await submitOnPage(demo, link.trimEnd(), file, from);
+        await submitterMatches(await submitOnPage(demo, link.trimEnd(), file, from));
         await terminal.waitFor(QUESTION);
         await terminal.press("n");
 
@@ -2217,6 +2310,9 @@ test("one bar sums up two request links, names the one that needs the requester 
     const sender = await openSubmit(demo, (await shown.textContent()) ?? "", who);
     await chooseFor(sender, label, file);
     await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    if (link === long) {
+      await submitterMatches(sender);
+    }
   };
   const bar = page.locator("[data-page-bar]");
   const card = (name: string) => page.getByRole("listitem", { name, exact: true });
@@ -2421,14 +2517,16 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   const firstFingerprint = /: ([A-Za-z0-9_-]{22})/.exec(
     (await fingerprintLine.textContent()) ?? "",
   )?.[1];
+  await expect(before.getByRole("radio", { name: "Safety number" })).toBeChecked();
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await submitterMatches(sender);
   const shown = await submittedFingerprint(sender);
   expect(shown, "the fingerprint on the card is the one shown before Submit").toBe(
     firstFingerprint,
   );
   const row = submission(sender);
   await expect(row.getByText("Safety number:")).toBeVisible();
-  await expect(row.getByText("They should see the same number on their screen.")).toBeVisible();
+  await expect(row.getByText("You said the safety number matches.")).toBeVisible();
   const theirs = (await row.getByText(NUMBER).textContent()) ?? "";
   expect(theirs, "the number on the card is the one shown before Submit").toBe(first);
 
@@ -2490,6 +2588,149 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await expect(page.getByText("It didn't go through our relay.")).toBeVisible();
 });
 
+test("a submitter who picks Safety number sends nothing until they say that it matches", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Lease");
+  const page = await demo.open("recipient");
+  // The link asks for no number, and its card shows one all the same.
+  const link = await ask(page, "file", label);
+  await expect(readOut(page)).toHaveCount(0);
+
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  const toggle = sender.getByRole("group", { name: "Verification" });
+  await expect(toggle.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
+  await expect(sender.getByText(NUMBER)).toHaveCount(0);
+  await expect(readOut(page)).toBeVisible();
+  const theirs = page.getByText(NUMBER);
+  await chooseFor(sender, label, file);
+  await toggle.getByRole("radio", { name: "Safety number" }).check();
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+  const dialog = submitDialog(sender);
+  await expect(dialog.getByText(NUMBER)).toHaveText((await theirs.textContent()) ?? "");
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  const row = submission(sender);
+  const compare = row.getByRole("button", { name: "Compare number" });
+  const line = row.locator('[data-status="submission"]');
+  await expect(line).toBeFocused();
+  await expect(line).toHaveText(
+    "Connected. Nothing is sent until you say that the safety numbers match.",
+  );
+  await compare.click();
+  await dialog.getByRole("button", { name: "It differs" }).click();
+  await expect(line).toBeFocused();
+  await expect(line).toContainText("Ask for a new request link, sent another way");
+  await expect(compare).toBeVisible();
+
+  // A new connection has a number of its own, and asks again.
+  const first = (await theirs.textContent()) ?? "";
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(NUMBER)).not.toHaveText(first);
+  await expect(theirs).toHaveText((await dialog.getByText(NUMBER).textContent()) ?? "");
+  const waiting = page.getByRole("heading", { name: label });
+  await expect(waiting, "the requester was offered nothing").toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "It matches" }).click();
+  await expect(submitted(sender)).toBeVisible();
+  await expect(readOut(page), "gone once the answer is accepted").toHaveCount(0);
+  expect(sha256Hex(await downloadItem(page, file))).toBe(sha256Hex(file.bytes));
+});
+
+test("a submitter who compares finds a swapped link before anything goes", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Safe code");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label);
+  // The stranger asks for the same on a link of their own, which the submitter gets instead.
+  const stranger = await demo.open("recipient-b");
+  const swapped = await ask(stranger, "text", label);
+
+  const sender = await openSubmit(demo, swapped, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("radio", { name: "Safety number" }).check();
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const dialog = submitDialog(sender);
+  const seen = (await dialog.getByText(NUMBER).textContent()) ?? "";
+  await expect(stranger.getByText(NUMBER)).toHaveText(seen);
+  await expect(page.getByText(NUMBER), "the requester has no number to read out").toHaveCount(0);
+
+  // Connected to both, the stranger can't make the two numbers the same.
+  await openSubmit(demo, link, "sender-b");
+  await expect(page.getByText(NUMBER)).toBeVisible();
+  await expect(page.getByText(NUMBER)).not.toHaveText(seen);
+  await dialog.getByRole("button", { name: "It differs" }).click();
+  await expect(
+    submission(sender).getByText("Ask for a new request link", { exact: false }),
+  ).toBeVisible();
+  await expect(stranger.getByRole("heading", { name: label })).toHaveCount(0);
+});
+
+test("a submitter who never confirms gets 5 numbers, and the fifth's end sends nothing", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Alarm code");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label);
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("radio", { name: "Safety number" }).check();
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const number = submitDialog(sender).getByText(NUMBER);
+  let last = "";
+  for (let i = 0; i < 5; i++) {
+    await expect(number).toBeVisible({ timeout: 30_000 });
+    await expect(number).not.toHaveText(last);
+    last = (await number.textContent()) ?? "";
+    await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  }
+  await expect(submission(sender).getByText("ended 5 times", { exact: false })).toBeVisible();
+  await expect(submitDialog(sender)).toBeHidden();
+  await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+});
+
+test("Safety number on a group's link sends nothing and says to ask for a link for one person", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Lunch");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label, "group");
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("radio", { name: "Safety number" }).check();
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await submit.click();
+  const refused = sender.getByRole("alert").filter({ hasText: "Ask for a link for one person." });
+  await expect(refused).toBeVisible();
+  await expect(submission(sender)).toHaveCount(0);
+
+  await sender.getByRole("radio", { name: "Link", exact: true }).check();
+  await expect(refused).toHaveCount(0);
+  await submit.click();
+  await expect(submitted(sender)).toBeVisible();
+});
+
 test("a received text is hidden again while a pasted fingerprint is wrong", async ({
   demo,
   leaks,
@@ -2504,6 +2745,7 @@ test("a received text is hidden again while a pasted fingerprint is wrong", asyn
   const sender = await openSubmit(demo, link, "sender");
   await sender.getByLabel(label).fill(text);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await submitterMatches(sender);
   const shown = await submittedFingerprint(sender);
   await requesterNumber(page, "Person 1");
   await checkDialog(page, "Person 1")
@@ -2532,6 +2774,7 @@ test("a sender whose number the requester answered stays pinned until it waits f
   const a = await openSubmit(demo, link, "sender");
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await submitterMatches(a);
   await submittedFingerprint(a);
   const dialog = checkDialog(page, "Person 1");
   await requesterNumber(page, "Person 1");
@@ -2900,6 +3143,7 @@ test("two Safety-number links ask one at a time, and a Link link asks nothing", 
     const sender = await openSubmit(demo, links[i] ?? "", who);
     await sender.getByLabel(label).fill(texts[i] ?? "");
     await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    await submitterMatches(sender);
     const number = submission(sender).getByText(NUMBER);
     await expect(number).toBeVisible();
     senders.push(sender);
@@ -2919,7 +3163,7 @@ test("two Safety-number links ask one at a time, and a Link link asks nothing", 
     await expect(submitted(sender)).toBeVisible();
   }
 
-  // C submits to the Link link: no number on either side, and nothing held.
+  // C submits to the Link link: no number at the sender's, and nothing held.
   const c = await openSubmit(demo, links[2] ?? "", "sender-c");
   await c.getByLabel(label).fill(texts[2] ?? "");
   await c.getByRole("button", { name: "Submit", exact: true }).click();
@@ -3072,6 +3316,7 @@ test("a connection that drops once the offer arrived still asks the requester to
   );
   await sender.getByLabel(label).fill(text);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await submitterMatches(sender);
   await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeAttached();
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(
@@ -3099,6 +3344,7 @@ test("a submit page whose form changed after Submit stops sending and no longer 
   await sender.getByLabel(label).fill(text);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await submit.click();
+  await submitterMatches(sender);
   await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeAttached();
   expect(await closing(sender), "the tab asks before closing while it sends").toBe(true);
 
