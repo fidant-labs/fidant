@@ -59,7 +59,7 @@ const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} 
 
 /** The end line when the person at the terminal said that the safety numbers differ (0127). */
 const DIFFERS =
-  "The safety numbers differ, so nothing was sent. Someone may be in between. Ask the person who wants this for a new request link, by another route than this one came.";
+  "The safety numbers differ, so nothing was sent. Someone may be in between. Ask the person who wants this for a new request link, sent another way than this one.";
 
 /** The end line when --check met a group's link, which has no safety number (0127 point 8). */
 const NO_NUMBER =

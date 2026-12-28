@@ -916,6 +916,22 @@ export const transfer = {
     fingerprintHint: "If they want to check that it's you, give them this.",
     number: "Safety number:",
     numberHint: "They should see the same number on their screen.",
+    /** The submitter compares the safety number before anything is sent (decision 0127). */
+    check: {
+      /** Under the Verification toggle, for each of its two choices. */
+      hint: "With a safety number, nothing you submit is sent until you have compared 6 digits with the person who asked. Do it by phone or in person, not in the messages the link came in. If they match, what you submit goes only to the page of the person you compared with.",
+      linkHint:
+        "With Link, nothing checks whose link this is: what you submit goes to whoever made it.",
+      ask: "Have the person who asked for this read you the number on their screen, by phone or in person, not in the messages the link came in. Does it match?",
+      /** The card's step after "Checking", in place of `steps.opened`. */
+      confirmed: "Confirmed",
+      statusLede: "It goes once you have said that the safety numbers match.",
+      held: "Connected. Nothing is sent until you say that the safety numbers match.",
+      differed:
+        "The safety numbers differ, so nothing was sent. Someone may be in between. Ask for a new request link, sent another way than this one.",
+      group:
+        "This request is open to a group, and a group's link has no safety number, so nothing was sent. Ask for a link for one person.",
+    },
     progress: "Progress of your submission",
     steps: { opened: "Connected", receiving: "Sending" },
     status: {
