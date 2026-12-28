@@ -67,6 +67,8 @@ test("delivers a file to two recipients with a verified checksum", async ({
   for (const name of names) {
     links.push(await addRecipient(leaks, sender, name));
   }
+  const shareTip = sender.getByText("Send each link in a private message, not in a group.");
+  await expect(shareTip).toBeVisible();
   // While links wait for delivery, the tab's icon is the header's green dot, not the logo.
   const tabIcon = (page: Page) => page.locator('link[rel="icon"][type="image/svg+xml"]');
   await expect(tabIcon(sender)).toHaveAttribute("href", /^data:image\/svg.*%2310b981/);
@@ -82,6 +84,10 @@ test("delivers a file to two recipients with a verified checksum", async ({
 
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
+  }
+  await expect(shareTip).toBeHidden();
+  for (const { page } of received) {
+    await expect(page.getByText("Fidant doesn't scan them for viruses.")).toBeVisible();
   }
   // The tab's icon shows the check, on both sides.
   for (const page of [sender, ...received.map(({ page }) => page)]) {
@@ -606,13 +612,26 @@ for (const width of [320, 360, 390]) {
     const recipient = await demo.open("recipient");
     await recipient.goto(link);
     await recipientNumber(recipient);
+    for (const scope of [recipient, checkDialog(sender, name)]) {
+      await expect(scope.getByText("Do it in a call or face to face")).toBeVisible();
+    }
     await checkDialog(sender, name).getByRole("button", { name: "Not now" }).click();
     await card.getByRole("button", { name: `Compare number for ${name}` }).click();
     await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
     await expect(card.getByText("Waiting for them to confirm too")).toBeVisible();
     await expect(card.getByText("Direct connection", { exact: true })).toBeVisible();
     await recipient.getByRole("button", { name: "They said it matches" }).click();
+    const virusTip = recipient.getByText("Fidant doesn't scan them for viruses.");
+    await expect(takeButton(recipient)).toHaveAccessibleDescription(/^Not expecting this\?/);
+    await expect(virusTip).toBeHidden();
+    const below = () =>
+      recipient
+        .getByText("This link works once, and only while")
+        .evaluate((element) => element.getBoundingClientRect().top + scrollY);
+    const offered = await below();
     await download(recipient, file);
+    await expect(virusTip).toBeVisible();
+    expect(await below()).toBe(offered);
     await expect(delivered(sender, name)).toBeVisible();
     expect(await heights.evaluate((seen) => [...seen])).toHaveLength(1);
   });

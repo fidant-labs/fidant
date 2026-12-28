@@ -939,6 +939,7 @@ test.describe("submitting to a request with the CLI", () => {
     const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     await expect(submissions).toHaveCount(2);
+    await expect(page.getByText("Fidant doesn't scan them for viruses.")).toBeVisible();
 
     // Stopped, the card holds the only copy of the files, so the page asks until each is saved (0216).
     await page.getByRole("button", { name: "Stop collecting" }).click();

@@ -295,6 +295,7 @@ export const transfer: TransferText = {
       hint: "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan något skickas, så att du vet att ingen är emellan.",
       ask: (name: string, channel?: string) =>
         `Be ${channel ? `den som öppnade den i ${channel}` : name} läsa upp numret på sin skärm. Stämmer det?`,
+      tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med.",
       matches: "Det stämmer",
       differs: "Det skiljer sig",
       matchesFor: (name: string) => `Det stämmer för ${name}`,
@@ -361,6 +362,8 @@ export const transfer: TransferText = {
     progressFor: (name: string) => `Förlopp för ${name}`,
     copy: "Kopiera länk",
     copyFor: (name: string) => `Kopiera länken till ${name}`,
+    shareTip:
+      "Skicka varje länk i ett privat meddelande, inte i en grupp. Den som har en länk kan öppna den tills den har använts.",
     comeBack:
       "Kom tillbaka hit när du har delat länken. Den kan pausas medan du använder en annan app.",
     copyNote: {
@@ -474,6 +477,10 @@ export const transfer: TransferText = {
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
+    offerTip:
+      "Väntar du dig inte det här? Fråga avsändaren på ett annat sätt, till exempel i ett samtal, innan du trycker på Ta emot.",
+    openTip:
+      "Öppna bara filer från personer du litar på. Fidant söker inte igenom dem efter virus.",
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",
