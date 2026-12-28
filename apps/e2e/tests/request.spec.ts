@@ -562,7 +562,9 @@ test.describe("submitting to a request with the CLI", () => {
           const { code } = await terminal.exited;
           expect(code, terminal.screen()).toBe(key === "y" ? 0 : 1);
           if (key === "n") {
-            expect(terminal.screen()).toContain("The safety numbers differ, so nothing was sent.");
+            expect(terminal.screen()).toContain(
+              "The safety numbers don't match, so nothing was sent.",
+            );
             await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
           }
         } finally {
