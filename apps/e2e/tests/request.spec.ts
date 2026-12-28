@@ -4975,6 +4975,127 @@ harness("a group link takes a form with a file field", async ({ actor }) => {
   await expect(page.getByRole("status", { name: "Request link for Group 1" })).toBeVisible();
 });
 
+test("a submission whose receipt was lost says once that it may have arrived, also when it asks for our relay", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createLink(page, "group");
+  const sender = await openSubmit(demo, link, "sender", async (p) => {
+    await p.clock.install();
+    await p.addInitScript(loseReceipt);
+    // The network changes with the lost receipt: no connection comes up after it.
+    await p.addInitScript(() => {
+      const Native = globalThis.RTCPeerConnection;
+      globalThis.RTCPeerConnection = class extends Native {
+        constructor(config?: RTCConfiguration) {
+          const { receiptLost } = globalThis as { receiptLost?: boolean };
+          super(receiptLost ? { ...config, iceServers: [], iceTransportPolicy: "relay" } : config);
+        }
+      };
+    });
+  });
+  await sender.evaluate(() => {
+    const announced: string[] = [];
+    Object.assign(globalThis, { announced });
+    new MutationObserver((changes) => {
+      for (const { type, target, addedNodes } of changes) {
+        for (const node of type === "characterData" ? [target] : addedNodes) {
+          const text = node.textContent ?? "";
+          if (/^(It|An earlier try) may have arrived/.test(text)) {
+            announced.push(text);
+          }
+        }
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+  await waitOut(
+    [page, sender],
+    submission(sender).getByText(
+      "Couldn't connect directly to the requester's page. Allow our relay?",
+      { exact: true },
+    ),
+  );
+  const earlier =
+    "An earlier try may have arrived, so ask the person who asked for it before you send it again.";
+  await expect(submission(sender).getByText(earlier, { exact: true })).toBeVisible();
+  // "It may have arrived" comes first when the page renders before the next try starts.
+  const announced = await sender.evaluate(
+    () => (globalThis as { announced?: string[] }).announced ?? [],
+  );
+  expect(announced.filter((text) => text === earlier)).toHaveLength(1);
+  expect(new Set(announced).size).toBe(announced.length);
+});
+
+for (const [what, kind, says] of [
+  ["its file is lost", "file", "This page can't read the file you chose, so your submission"],
+  ["the form changed", "text", "The request changed while this page showed it. Reload"],
+] as const) {
+  test(`a submission stopped after a lost receipt because ${what} still says that it may have arrived`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const label = makeLabel(leaks, canary, "Signed form");
+    const page = await demo.open("recipient");
+    await page.clock.install();
+    await page.goto("/request");
+    await addField(page, kind, label);
+    const link = await createLink(page, "group");
+    const sender = await openSubmit(demo, link, "sender", async (p) => {
+      await p.addInitScript(loseReceipt);
+      await p.addInitScript(swapInFormWhenArmed, fileForText);
+      // From the lost receipt on, the next form is another one and no file can be read.
+      await p.addInitScript(() => {
+        const g = globalThis as { receiptLost?: boolean; back?: boolean };
+        const lost = () => g.receiptLost === true && !g.back;
+        Object.defineProperty(globalThis, "armed", { get: lost });
+        const read = Blob.prototype.arrayBuffer;
+        Blob.prototype.arrayBuffer = function (this: Blob) {
+          return lost()
+            ? Promise.reject(new DOMException("gone", "NotReadableError"))
+            : read.call(this);
+        };
+      });
+    });
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 }));
+    const text = base32Token(canary.fork("text"), 40);
+    leaks.watchContent("text", text);
+    if (kind === "file") {
+      await chooseFor(sender, label, file);
+    } else {
+      await sender.getByLabel(label).fill(text);
+    }
+    const submit = sender.getByRole("button", { name: "Submit", exact: true });
+    await submit.click();
+
+    await waitOut([page], sender.getByText(says, { exact: false }));
+    await expect(submission(sender)).toHaveCount(0);
+    const maybe = sender.getByText("An earlier try may have arrived, so ask", { exact: false });
+    await expect(maybe).toBeVisible();
+    if (kind === "file") {
+      await sender.evaluate(() => {
+        (globalThis as { back?: boolean }).back = true;
+      });
+      await chooseFor(sender, label, file);
+      await expect(maybe).toBeVisible();
+      await submit.click();
+      await expect(submission(sender)).toBeVisible();
+      await expect(maybe).toHaveCount(0);
+    }
+  });
+}
+
 test("an answer sent again after a lost receipt is listed once, and the same one from a new page again", async ({
   demo,
   leaks,
