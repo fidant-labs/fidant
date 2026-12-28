@@ -21,7 +21,7 @@
 // | offered                        | accepted       | receiving  |                    |
 // | offered                        | declined       | declined   | close              |
 // | receiving (11)                 | declined       | failed, locked | close          |
-// | receiving                      | declined       | waiting    | refuse drop, close |
+// | receiving                      | declined       | declined   | close              |
 // | receiving                      | progress       | receiving  |                    |
 // | receiving                      | receipt-in (12) | (same)    |                    |
 // | receiving                      | receipt(true)  | delivered  | close              |
