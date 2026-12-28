@@ -251,7 +251,7 @@ const NO_SENDER = "No sender yet.";
 /** In the past once the sender's connection has ended. */
 const MATCH = /It match(es:|ed)/;
 const MATCHED = "It matched the sender this page was connected to before.";
-const NO_MATCH = "It doesn't match";
+const NO_MATCH = "It doesn't match the sender";
 
 /** A fingerprint of the right length that isn't `actual`. */
 const wrong = (actual: string) => `${actual.slice(0, -1)}${actual.endsWith("A") ? "B" : "A"}`;
