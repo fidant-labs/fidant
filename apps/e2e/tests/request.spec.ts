@@ -4802,7 +4802,7 @@ test("an answer sent again after a lost receipt is listed once, and the same one
       // The log has the answer and its repeat, which the list shows once.
       await page.getByRole("button", { name: /^Activity/ }).click();
       const log = page.getByRole("dialog", { name: "Activity for Group 1" });
-      await expect(log.getByText("Received", { exact: true })).toHaveCount(2);
+      await expect(log.getByText("Sender 1: Received", { exact: true })).toHaveCount(2);
       await page.keyboard.press("Escape");
       await expect(log).toBeHidden();
     }
