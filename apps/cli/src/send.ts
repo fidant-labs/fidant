@@ -403,9 +403,15 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       const t: Tracked = { name, status: "", sent: -1, straight: false };
       // Tracked before its link goes out, so an abort from within onLink ends it too.
       tracked.push(t);
-      if (!host(t)) {
-        tracked.splice(tracked.indexOf(t), 1);
-        return "full";
+      try {
+        if (!host(t)) {
+          tracked.splice(tracked.indexOf(t), 1);
+          return "full";
+        }
+      } catch (error) {
+        // Its link reached nobody.
+        end(t, "failed");
+        throw error;
       }
       return "added";
     };

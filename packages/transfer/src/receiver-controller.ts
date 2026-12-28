@@ -413,7 +413,8 @@ export type ReceiverEnd =
         | "outdated"
         | "peer-outdated";
     }
-  | { type: "error"; problem: ReceiverProblem };
+  /** `cause`: with `save`, the sink's own error. Its message can hold a file's path. */
+  | { type: "error"; problem: ReceiverProblem; cause?: unknown };
 
 export type ReceiverEvent =
   /** A request's attempt waits for its sender: its `join` parks (decision 0074). */
@@ -1660,7 +1661,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             }
             settle({ type: "failed", reason: "mismatch" });
           } else if (reason === "save") {
-            settle({ type: "error", problem: "save" });
+            settle({ type: "error", problem: "save", cause: (error as ReceiveError).cause });
           } else if (reason === "invalid" || reason === "outdated" || reason === "peer-outdated") {
             settle({ type: "failed", reason });
           } else if (carries && keeps && !part) {

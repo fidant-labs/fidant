@@ -1549,7 +1549,9 @@ for (const [folder, problem] of [
     const { channels } = send(await pair(h), [new File(["hello"], "cv.pdf")]);
     const end = await h.receiver.done;
     channels.sender.close();
-    assert.deepEqual(end, { type: "error", problem });
+    const { cause, ...rest } = end as { cause?: { code?: string } };
+    assert.deepEqual(rest, { type: "error", problem });
+    assert.equal(cause?.code, problem === "save" ? "ENOENT" : undefined);
   });
 }
 
@@ -1728,7 +1730,7 @@ test("a second file that can't be closed removes the first, which was", async (t
   const end = await h.receiver.done;
   channels.sender.close();
   assert.ok(failed);
-  assert.deepEqual(end, { type: "error", problem: "save" });
+  assert.deepEqual(end, { type: "error", problem: "save", cause: new Error("EIO") });
   assert.deepEqual(await readdir(dir), []);
 });
 
@@ -2620,7 +2622,11 @@ for (const group of [false, true]) {
     }
     const h = await start(undefined, { group, fields: SECRET_FORM });
     const { channels } = send(await pair(h), [text("hunter2")]);
-    assert.deepEqual(await h.receiver.done, { type: "error", problem });
+    assert.deepEqual(await h.receiver.done, {
+      type: "error",
+      problem,
+      ...(group && { cause: new Error("no free file name after (99)") }),
+    });
     channels.sender.close();
     assert.equal((await readdir(dir)).length, 100);
   });
@@ -2851,7 +2857,11 @@ test("a group's text with no free name left ends as save, since every later one 
   }
   const h = await start(undefined, { group: true, fields: MIXED });
   const { channels } = send(await pair(h), mixed());
-  assert.deepEqual(await h.receiver.done, { type: "error", problem: "save" });
+  assert.deepEqual(await h.receiver.done, {
+    type: "error",
+    problem: "save",
+    cause: new Error("no free file name after (99)"),
+  });
   channels.sender.close();
   assert.equal((await readdir(dir)).length, 100);
 });

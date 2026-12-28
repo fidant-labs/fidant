@@ -264,6 +264,8 @@ export const transfer: TransferText = {
         "Sidan kan inte läsa filen du valde, så inskickningen stoppades. Filen kan ha ändrats, flyttats eller raderats. Välj den igen och skicka in på nytt.",
       localSafari:
         "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
+      localNewTab:
+        "Sidan behåller det du redan har lagt till, så öppna CLI:ts adress i en ny flik för att skicka den filen.",
     },
     noneAdded: "Ingen av filerna du just valde lades till.",
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
@@ -302,8 +304,8 @@ export const transfer: TransferText = {
       "Vår server ser den här länkens nyckel en gång, för att skriva mejlet. Den sparar eller loggar inte nyckeln, men vår mejltjänst och den som läser mejlet på vägen kan också se nyckeln. Länken, med nyckeln, ligger kvar i mottagarens inkorg: den som kan läsa den inkorgen kan ta emot det du skickar. Vår server skulle också kunna ställa sig mellan er för den här länken. Välj Kontrollnummer och jämför numret med mottagaren, så ser du om servern gör det. Om du skickar länken själv slipper du allt detta.",
     check: {
       hint: "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan något skickas, så att du vet att ingen är emellan.",
-      ask: (name: string, channel?: string) =>
-        `Be ${channel ? `den som öppnade den i ${channel}` : name} läsa upp numret på sin skärm. Stämmer det?`,
+      ask: (name: string, channel?: string, posted = false) =>
+        `Be ${channel ? (posted ? `den som öppnade länken i ${channel}` : "den som länken är till för") : name} läsa upp numret på sin skärm. Stämmer det?`,
       tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med.",
       matches: "Det stämmer",
       differs: "Det skiljer sig",
@@ -351,14 +353,14 @@ export const transfer: TransferText = {
         `Överföringen via länken till ${name} avbröts${atEnd ? " i slutet" : ""}. Om det inte kom fram kan länken öppnas igen.`,
       failed: (name: string) =>
         `Det du skickade kom inte fram oskadat via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      unconfirmed: (name: string, channel?: string) =>
-        `Det du skickade kan ha kommit fram, så fråga ${channel ? `i ${channel}` : name} innan du skickar igen.`,
-      earlier: (name: string, channel?: string) =>
-        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? `i ${channel}` : name} innan du skickar igen.`,
+      unconfirmed: (name: string, channel?: string, posted = false) =>
+        `Det du skickade kan ha kommit fram, så fråga ${channel ? (posted ? `i ${channel}` : "den som länken är till för") : name} innan du skickar igen.`,
+      earlier: (name: string, channel?: string, posted = false) =>
+        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? (posted ? `i ${channel}` : "den som länken är till för") : name} innan du skickar igen.`,
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
-      recipientOutdated: (name: string, channel?: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
+      recipientOutdated: (name: string, channel?: string, posted = false) =>
+        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade länken${posted ? ` i ${channel}` : ""}` : "mottagaren"} att ladda om den sidan.`,
     },
     straight: {
       status: "Levererat direkt till deras enhet",

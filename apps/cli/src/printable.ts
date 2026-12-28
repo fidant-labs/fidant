@@ -53,6 +53,16 @@ export function errorReason(error: unknown): string {
   return printable(typeof message === "string" ? message : String(error));
 }
 
+/** Why a save failed, as text to follow what it cost, and for a full disk what to do before `again`. */
+export function saveReason(end: { problem: string; cause?: unknown }, again: string): string {
+  if (end.problem !== "save" || end.cause === undefined) {
+    return "";
+  }
+  const { code } = end.cause as NodeJS.ErrnoException;
+  const full = code === "ENOSPC" || code === "EDQUOT";
+  return ` The reason: ${errorReason(end.cause)}.${full ? ` Free some space or name a folder on another disk, and ${again}.` : ""}`;
+}
+
 /** The system's own words for errno, only when errno is the system error named code. */
 function systemMessage(errno: unknown, code: string): string | undefined {
   if (typeof errno !== "number") {

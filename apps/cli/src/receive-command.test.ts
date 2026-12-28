@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { constants } from "node:os";
 import { type TestContext, test } from "node:test";
 import { createLink } from "@fidant/transfer/link";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
@@ -476,4 +477,21 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     said.add(line);
   }
   assert.equal(said.size, 18);
+});
+
+test("a full disk is named, with what to do", async () => {
+  const h = harness();
+  h.finish({
+    type: "error",
+    problem: "save",
+    cause: Object.assign(new Error("ENOSPC, write '/tmp/in/a.txt'"), {
+      code: "ENOSPC",
+      errno: -constants.errno.ENOSPC,
+    }),
+  });
+  assert.equal(await h.code, EXIT.error);
+  assert.equal(
+    h.err(),
+    `${CONNECTING}What the sender sent couldn't be saved, so all of it was removed. The reason: no space left on device (ENOSPC). Free some space or name a folder on another disk, and run fidant receive again with the same link.\n`,
+  );
 });

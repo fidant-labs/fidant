@@ -396,6 +396,7 @@ export const STATES: readonly DevState[] = [
     fileError: { problem: "tooBig", name: "backup.tar", noneAdded: true },
   })),
   send(1, "File from the CLI lost", () => ({ fileError: "localLost" })),
+  send(1, "Another file from the CLI", () => ({ file: FILE, fileError: "localNewTab" })),
   send(2, "File could not be read after links", () => ({
     sender: build([
       { name: "Anna", steps: DELIVERED },

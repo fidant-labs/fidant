@@ -1144,6 +1144,29 @@ test.describe("submitting to a request with the CLI", () => {
       return /^Sender's key fingerprint: ([A-Za-z0-9_-]{22})$/m.exec(ended.stderr)?.[1] ?? "";
     }
 
+    test("fidant request and fidant submit go on when nothing reads their stderr", async ({
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      needsCliAfter("0.28.0");
+      const file = makeFile(leaks, canary, 3_000_001);
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name]);
+      const link = await cli.link;
+      cli.child.stderr?.destroy();
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const [path = ""] = await written([file]);
+      const job = startCli(proxyB.origin, proxyB.cert, path, {
+        yes: false,
+        args: ["submit", requestAt(proxyB, link)],
+      });
+      track(job, []);
+      job.child.stderr?.destroy();
+      expect((await job.exited).code, "fidant submit's exit code").toBe(0);
+      await expectSaved(await cli.exited, folder, file);
+    });
+
     test("fidant request saves a file submitted on the request link's page", async ({
       demo,
       leaks,
@@ -2654,7 +2677,7 @@ test("one bar sums up two request links, names the one that needs the requester 
   await expect(bar).toContainText("The reply is held");
   await show.click();
   await expect.soft(card(long).getByText(NUMBER_DIFFERS)).toBeFocused();
-  await fingerprint(card(long)).fill("x");
+  await fingerprint(card(long)).fill("!");
   await show.click();
   await expect.soft(result(card(long), NO_MATCH)).toBeFocused();
   await fingerprint(card(long)).fill("");
@@ -3471,6 +3494,55 @@ test("a request link's own page keeps what was typed when the connection drops b
   await expect(submitted(sender)).toBeVisible();
 });
 
+test("a submit page asks before a typed text is lost, until it is delivered", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 1_001 }));
+  const codeLabel = makeLabel(leaks, canary, "Door code");
+  const fileLabel = makeLabel(leaks, canary, "Floor plan");
+  const dayLabel = makeLabel(leaks, canary, "Day free");
+  const days = ["Monday", "Friday"].map((words) => makeLabel(leaks, canary, words));
+  const page = await demo.open("recipient");
+  await askFor(page, [
+    ["text", codeLabel],
+    ["file", fileLabel],
+  ]);
+  await addChoice(page, dayLabel, days, { index: 2 });
+  const link = await createLink(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  const field = sender.getByLabel(codeLabel);
+  await expect(field).toBeVisible();
+  await chooseFor(sender, fileLabel, file);
+  await sender.getByRole("radio", { name: days[1] ?? "" }).check();
+  await sender.locator("#submit-from").fill(makeName(leaks, canary, "Erik"));
+  expect(await closing(sender), "no text is typed").toBe(false);
+
+  await field.fill(text);
+  await choose(sender, "Language", "Svenska");
+  const dialogs: string[] = [];
+  sender.on("dialog", (dialog) => {
+    dialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await sender.evaluate(() => setTimeout(() => location.reload()));
+  await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+  await choose(sender, "Språk", "English");
+  await expect(field).toHaveValue(text);
+  await field.fill("");
+  await expect.poll(() => closing(sender), "the text is gone").toBe(false);
+
+  await field.fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(submitted(sender)).toBeVisible();
+  await expect.poll(() => closing(sender), "the text is delivered").toBe(false);
+  expect(dialogs).toEqual(["beforeunload"]);
+});
+
 test("a request whose connection keeps dropping stops on both sides, until Try again and a reload", async ({
   demo,
   leaks,
@@ -3510,6 +3582,7 @@ test("a request whose connection keeps dropping stops on both sides, until Try a
   await expect(sender.getByText("ended 5 times")).toBeVisible();
   await expect(submit).toBeDisabled();
   await expect(sender.getByText("Your key fingerprint:")).toHaveCount(0);
+  sender.on("dialog", (dialog) => void dialog.accept());
   await sender.reload();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(dialog).toBeVisible();
@@ -3540,7 +3613,7 @@ test("a connection that drops once the offer arrived still asks the requester to
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
-test("a submit page whose form changed after Submit stops sending and no longer asks before closing", async ({
+test("a submit page whose form changed after Submit stops sending and asks before closing only while its text is there", async ({
   demo,
   leaks,
   canary,
@@ -3572,7 +3645,9 @@ test("a submit page whose form changed after Submit stops sending and no longer 
   await expect(sender.getByRole("alert").filter({ hasText: "The request changed" })).toBeVisible();
   await expect(submission(sender)).toHaveCount(0);
   await expect(submit).toBeDisabled();
-  expect(await closing(sender), "nothing is sending any more").toBe(false);
+  expect(await closing(sender), "the text is still in the form").toBe(true);
+  await sender.getByLabel(label).fill("");
+  await expect.poll(() => closing(sender), "nothing is sending any more").toBe(false);
 });
 
 test("a submit page reloaded before the requester takes anything is served", async ({
@@ -5311,7 +5386,8 @@ test("a group link closes by itself at the number of submissions picked for it",
   await slow.getByRole("button", { name: "Submit", exact: true }).click();
   await waitOut([page], closed(slow));
   await expect(closed(slow)).toContainText("Yours wasn't confirmed as received.");
-  expect(await closing(slow), "nothing is going any more").toBe(false);
+  await expect(slow.getByLabel(label)).toHaveValue(unsent);
+  expect(await closing(slow), "the text arrived nowhere").toBe(true);
   const late = await openSubmit(demo, link, "sender-late");
   await waitOut([page], closed(late));
   await expect(late.getByLabel(label)).toHaveCount(0);
@@ -5327,6 +5403,34 @@ test("a group link closes by itself at the number of submissions picked for it",
   await last.clock.fastForward(5_000);
   await expect(cannotTell).toBeVisible();
   await expect(closed(last)).toHaveCount(0);
+});
+
+test("the first press after a language switch finds its button where it was", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const { page } = await actor("recipient");
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/request");
+  await addChoice(page, makeLabel(leaks, canary, "Best time"), [
+    makeLabel(leaks, canary, "Weekend afternoons after the first of the month"),
+    makeLabel(leaks, canary, "Mornings"),
+  ]);
+  // The page has room to scroll on, as the longer Swedish texts above need.
+  await page
+    .locator("footer")
+    .getByRole("button", { name: "Language" })
+    .evaluate((menu) => menu.scrollIntoView({ block: "end" }));
+  await choose(page, "Language", "Svenska");
+  const next = page.getByRole("button", { name: "Fortsätt" });
+  await next.hover();
+  const top = () => next.evaluate((button) => button.getBoundingClientRect().top);
+  const before = await top();
+  await page.mouse.down();
+  expect(await top()).toBeCloseTo(before, 0);
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "Lägg till länk" })).toBeVisible();
 });
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({

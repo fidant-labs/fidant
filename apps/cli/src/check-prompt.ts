@@ -18,7 +18,7 @@ export type CheckPromptOptions = {
   exit(code: number): void;
   /** Ctrl-C, once the terminal is given back. The caller ends the run as SIGINT does. */
   onQuit(): void;
-  /** The terminal won't go into raw mode, so nobody can answer. The caller ends the run. */
+  /** The terminal won't go into raw mode, or went away, so nobody can answer. The caller ends the run. */
   onUnreadable(): void;
 };
 
@@ -75,7 +75,17 @@ export function askKey(
     };
     let terminal: ReturnType<typeof rawTerminal>;
     try {
-      terminal = rawTerminal({ stdin, events, onText, onCrash });
+      terminal = rawTerminal({
+        stdin,
+        events,
+        onText,
+        onCrash,
+        onGone: () => {
+          stop();
+          options.onUnreadable();
+          resolve(false);
+        },
+      });
     } catch {
       options.onUnreadable();
       resolve(false);
