@@ -5,7 +5,7 @@
 - Linear: FID-835
 - Features: request, cli
 
-This record amends 0001 (`0001-e2e-tests-and-leak-model.md`), 0119 (`0119-request-form-templates.md`), 0123 (`0123-template-link-group-mode.md`), 0225 (`0225-template-link-submission-limit.md`) and 0232 (`0232-cli-request-texts-and-choices.md`): read the points of theirs that "Replacements" below lists with those replacements, from this record's merge. It changes what counts as a leak (point 8), so it widens the entry of `fidant request` in `docs/invariant-exceptions.md`.
+This record amends 0001 (`0001-e2e-tests-and-leak-model.md`), 0119 (`0119-request-form-templates.md`), 0123 (`0123-template-link-group-mode.md`), 0225 (`0225-template-link-submission-limit.md`) and 0232 (`0232-cli-request-texts-and-choices.md`): read the points of theirs that "Replacements" below lists with those replacements, from this record's merge. It changes what counts as a leak (point 8), so it widens the entry of `fidant request` in `docs/invariant-exceptions.md`. It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once a maintainer has agreed to it.
 
 ## Context
 
