@@ -103,6 +103,7 @@ export const ACTION_CAPABILITY = {
   "check-differs": "check",
   accepted: null,
   progress: null,
+  "end-sent": null,
   "receipt-in": null,
   receipt: null,
   dropped: null,
@@ -591,6 +592,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
           }),
           onAccepted: (offset) => dispatch({ type: "accepted", linkId, resumed: offset > 0 }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
+          onEndSent: () => dispatch({ type: "end-sent", linkId }),
         }).then(
           async (result) => {
             if (result.type === "receipt") {
