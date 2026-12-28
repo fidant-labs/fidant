@@ -1,9 +1,10 @@
 // The terminal side of `fidant request [<folder>]` (0106): makes a request link, prints it as
 // stdout's first line, receives one file on it (receiver.ts) and prints the saved file's absolute
-// path as stdout's second line, only once its checksum matched. With `fields` (0134) it receives one
-// file per field, and prints a line for each: its label, a tab and its path. With `secret` (0143) it
-// asks for a secret text, saves it the same way or, without a folder, prints it on stdout in place
-// of the path, and never says its size or the name its sender gave it. Status and progress go
+// path as stdout's second line, only once its checksum matched. With `fields` (0134, 0232) it receives
+// one file, text or pick per field, and prints a line for each: its label, a tab and its path. With
+// `secret` (0143) it asks for a secret text. A text or a pick is saved the same way or, with
+// `showTexts` or without a folder, printed on stdout in place of the path, and the CLI never says its
+// size or the name its sender gave it. Status and progress go
 // to stderr, every string from the sender, and every label, through printable(). --wait times only
 // the wait for a sender to be accepted, never a transfer under way, nor the wait for its sender to
 // come back after a drop, which stderr says with how long it lasts (0133). With `prompt` it asks on
@@ -56,15 +57,17 @@ export const OLD_SERVER = "The server can't hold requests yet.";
 const COMPARE = "Compare it with the one the sender's fidant submit or request page shows.";
 const fingerprintLine = (fingerprint: string) => `${SENDER_FINGERPRINT_LABEL} ${fingerprint}`;
 
-type Thing = "file" | "files" | "secret";
+/** "answer": what a form with a text or a choice is answered with, files among them or not (0232). */
+type Thing = "file" | "files" | "secret" | "answer";
 
 /** What the run asks for, and what it does with it, in the words its messages use. */
 type Words = {
   thing: Thing;
   /** What a `too-big` offer was over. */
   cap: string;
-  verb: "save" | "show";
-  done: "saved" | "shown";
+  /** "receive": some of the answer is saved and some shown. */
+  verb: "save" | "show" | "receive";
+  done: "saved" | "shown" | "received";
   /** The thing in a question: "it" or "them". */
   it: string;
   /** What an end after the accept did to the thing, after "so": by name, and where it is already named. */
@@ -77,15 +80,17 @@ export async function runRequest(options: {
   origin: string;
   signalingUrl: string;
   relayUrls: SignalingServer["relayUrls"];
-  /** An existing, writable folder, as realpath gave it, or undefined to show the secret on stdout. */
+  /** An existing, writable folder, as realpath gave it, or undefined to show every text on stdout, for a form without files. */
   folder: string | undefined;
   /** Ask for a secret instead of files (0143). main.ts never gives `fields` with it, and always gives files a folder. */
   secret?: boolean;
   /**
-   * The file fields the requester composed, all valid (0134). Given, with one field too, every saved
-   * file is shown with its label. Without them the form is REQUEST_FORM, and no label is shown.
+   * The fields the requester composed, all valid (0134, 0232). Given, with one field too, every item
+   * is shown with its label. Without them the form is REQUEST_FORM, and no label is shown.
    */
   fields?: readonly Field[];
+  /** Show the texts and picks of `fields` on stdout, though `folder` is given for its files. */
+  showTexts?: boolean;
   /** The requester's name, checked by main.ts; "" or left out for none. Every sender's FORM carries it, a group's too (0145). */
   from?: string;
   /** How long to wait for a sender to be accepted, or to collect from a group, validated by waitMilliseconds. */
@@ -98,7 +103,7 @@ export async function runRequest(options: {
   prompt?: { keys: CheckPromptOptions["stdin"]; check: boolean; file: boolean };
   /** Collect files from many senders (0128). */
   group?: boolean;
-  /** --max-size: the most bytes one submission's files may have together (0136). Never with `secret`; with `group` at most MAX_GROUP_FILES_BYTES (0222). */
+  /** --max-size: the most bytes one submission's files may have together (0136). Only for a form with a file; with `group` at most MAX_GROUP_FILES_BYTES (0222). */
   maxSize?: number;
   /** --stop-after: the most submissions a group link takes (0222). Only with `group`; MAX_SUBMISSIONS when left out. */
   stopAfter?: number;
@@ -131,32 +136,50 @@ export async function runRequest(options: {
   }
 
   const { fields = secret ? SECRET_FORM : REQUEST_FORM } = options;
-  const labels = options.fields?.map((field) => field.label);
-  const several = fields.length > 1;
-  const thing = secret ? "secret" : several ? "files" : "file";
+  const files = fields.filter((field) => field.kind === "file");
+  const labels = options.fields && files.map((field) => field.label);
+  const asksText = files.length < fields.length;
+  const thing: Thing = secret
+    ? "secret"
+    : asksText
+      ? "answer"
+      : fields.length > 1
+        ? "files"
+        : "file";
+  const several = thing === "files";
   const removed = several ? "they were removed" : "it was removed";
+  const shows = asksText && (options.folder === undefined || (options.showTexts ?? false));
   const words: Words = {
     thing,
     // Only a group and --max-size have a cap, and with both --max-size is the lower one (0222).
-    cap: secret
-      ? "a secret can hold"
-      : options.group && options.maxSize === undefined
-        ? "32 MiB"
-        : "--max-size",
+    cap:
+      files.length === 0
+        ? `${secret ? "a secret" : "an answer"} can hold`
+        : options.group && options.maxSize === undefined
+          ? "32 MiB"
+          : "--max-size",
     it: several ? "them" : "it",
-    ...(options.folder === undefined
-      ? { verb: "show", done: "shown", gone: "nothing was shown", removed: "nothing was shown" }
-      : {
+    ...(!shows
+      ? {
           verb: "save",
           done: "saved",
           gone: `the ${thing} ${several ? "were" : "was"} removed`,
           removed,
-        }),
+        }
+      : files.length > 0
+        ? {
+            verb: "receive",
+            done: "received",
+            gone: "nothing was kept",
+            removed: "nothing was kept",
+          }
+        : { verb: "show", done: "shown", gone: "nothing was shown", removed: "nothing was shown" }),
   };
   const common = {
     request,
     folder: options.folder,
     fields,
+    ...(shows && { showSecret: true }),
     signalingUrl: options.signalingUrl,
     relayUrls: options.relayUrls,
     ...(options.from && { from: options.from }),
@@ -193,7 +216,12 @@ export async function runRequest(options: {
     }
   };
   const deliverTo = (say: (line: string) => void, end: Extract<ReceiverEnd, { type: "saved" }>) =>
-    deliver(end, { out, say, labels, again: "run fidant request again with a folder" });
+    deliver(end, {
+      out,
+      say,
+      fields: options.fields,
+      again: "run fidant request again with a folder",
+    });
 
   if (options.group) {
     let submissions = 0;
@@ -224,7 +252,7 @@ export async function runRequest(options: {
               break;
             case "repeated":
               say(
-                `The same submission came again from the same sender, who hadn't heard that it arrived. It was ${words.done} already, so it isn't ${words.done} again.`,
+                `The same submission came again from the same sender, who hadn't heard that it arrived. It was ${words.done} already, so this copy wasn't kept.`,
               );
               break;
             case "failed":
@@ -256,12 +284,11 @@ export async function runRequest(options: {
     const collector = collectRequest({ ...common, max: stopAfter, report, receive });
     const { saved, problem } = await ended(collector, collector.close);
     if (saved > 0) {
-      // The collector counts submissions, and each one saved holds a file per field.
-      const count = saved * fields.length;
-      const kind = secret ? "secret" : "file";
-      log(
-        `${words.verb === "show" ? "Showed" : "Saved"} ${count} ${count === 1 ? kind : `${kind}s`}.`,
-      );
+      // The collector counts submissions, and each one saved holds an item per field.
+      const count = thing === "answer" ? saved : saved * fields.length;
+      const kind = secret ? "secret" : thing === "answer" ? "submission" : "file";
+      const did = { save: "Saved", show: "Showed", receive: "Received" }[words.verb];
+      log(`${did} ${count} ${count === 1 ? kind : `${kind}s`}.`);
     }
     if (state.signalled) {
       return SIGNAL_EXIT[state.signalled];
@@ -272,14 +299,14 @@ export async function runRequest(options: {
     }
     if (saved === 0) {
       // True with or without failed submissions before it.
-      log(`No ${secret ? "secret" : "file"} was ${words.done} in time.`);
+      log(`No ${oneOf(thing)} was ${words.done} in time.`);
       return EXIT.timeout;
     }
     if (!state.timedOut) {
       const unit = secret ? "secret" : labels ? "submission" : "file";
-      // Secrets never come near the 512 MiB.
+      // Texts never come near the 512 MiB.
       log(
-        `The link is full: it takes at most ${stopAfter} ${unit}${stopAfter === 1 ? "" : "s"}${secret ? "" : ", and 512 MiB in all"}.`,
+        `The link is full: it takes at most ${stopAfter} ${unit}${stopAfter === 1 ? "" : "s"}${files.length === 0 ? "" : ", and 512 MiB in all"}.`,
       );
     }
     return EXIT.delivered;
@@ -323,8 +350,9 @@ export async function runRequest(options: {
       ask: ({ fingerprint, size, from }, signal) => {
         offered = true;
         // "At most": the size is the bundle's, with its manifest (0132 point 3). It would tell a
-        // secret's length (0143 point 7).
-        const offer = `Offered: ${secret ? "an answer" : `at most ${formatBytes(size)}`}${from && ` from ${printable(from)} (not verified)`}`;
+        // text's length (0143 point 7), so beside files it is rounded up to a whole MB (0232).
+        const most = asksText ? Math.ceil(size / 1e6) * 1e6 : size;
+        const offer = `Offered: ${files.length === 0 ? "an answer" : `at most ${formatBytes(most)}`}${from && ` from ${printable(from)} (not verified)`}`;
         return askOn(
           prompt.keys,
           `${fingerprintLine(fingerprint)}\n${COMPARE}\n${offer}`,
@@ -368,44 +396,60 @@ export async function runRequest(options: {
 /**
  * Delivers one checked answer. Each path and label is this machine's own, so stdout gets it as
  * given, for a script to read. All in one go, so that no other submission's line comes between
- * them. A secret to show goes to stdout alone, since stderr may be a log, and several each under
- * their number. `again`: how to get a
- * secret saved that can't be shown exactly.
+ * them. A text to show goes to stdout alone, since stderr may be a log, under its label of `fields`,
+ * or several secrets each under their number. `again`: how to get a
+ * text saved that can't be shown exactly.
  */
 export function deliver(
   end: Extract<ReceiverEnd, { type: "saved" }>,
   {
     out,
     say,
-    labels,
+    fields,
     again,
   }: {
     out: SendIO["out"];
     say: (line: string) => void;
-    labels?: readonly string[] | undefined;
+    fields?: readonly Field[] | undefined;
     again: string;
   },
 ): void {
   say("Checksum matched.");
-  if ("paths" in end) {
-    for (const [i, path] of end.paths.entries()) {
-      say(`Saved ${path}`);
-      out(labels ? `${labels[i]}\t${path}` : path);
-    }
-  }
-  if (!("secrets" in end)) {
-    return;
-  }
-  const names = secretNames(end.secrets.length);
-  for (const [i, secret] of end.secrets.entries()) {
-    const { text, exact } = showable(secret);
-    out(names.length > 1 ? `${names[i]}:\n${text}` : text);
-    if (!exact) {
-      const name = names.length > 1 ? names[i] : "the secret";
-      say(`Some characters of ${name} can't be shown. To save it exactly, ${again}.`);
+  const paths = "paths" in end ? end.paths.values() : [].values();
+  const secrets = "secrets" in end ? end.secrets : [];
+  const texts = secrets.values();
+  const names = secretNames(secrets.length);
+  // In the form's order. Either every text is shown, or every one has a path.
+  const items: Iterable<[name: string | undefined, item: string | Uint8Array | undefined]> = fields
+    ? fields.map(({ kind, label }) => [
+        label,
+        (kind !== "file" && secrets.length > 0 ? texts : paths).next().value,
+      ])
+    : [
+        ...Array.from(paths, (path): [undefined, string] => [undefined, path]),
+        ...secrets.map((secret, i): [string | undefined, Uint8Array] => [
+          names.length > 1 ? names[i] : undefined,
+          secret,
+        ]),
+      ];
+  for (const [name, item] of items) {
+    if (typeof item === "string") {
+      say(`Saved ${item}`);
+      out(name === undefined ? item : `${name}\t${item}`);
+    } else if (item) {
+      const { text, exact } = showable(item);
+      out(name === undefined ? text : `${name}:\n${text}`);
+      if (!exact) {
+        say(
+          `Some characters of ${name ?? "the secret"} can't be shown. To save it exactly, ${again}.`,
+        );
+      }
     }
   }
 }
+
+/** One of what the run asks for. */
+const oneOf = (thing: Thing) => (thing === "files" ? "file" : thing);
 
 /** A question means that someone connected, and an unanswered one may have held an offer. */
 function timeoutMessage(
@@ -413,20 +457,22 @@ function timeoutMessage(
   offered: boolean,
   { thing, done }: Words,
 ): string {
-  const one = thing === "secret" ? "secret" : "file";
+  const one = oneOf(thing);
+  const a = `${one === "answer" ? "an" : "a"} ${one}`;
   if (offered) {
     return `No ${one} was accepted in time, so nothing was ${done}.`;
   }
   if (confirmed === undefined) {
-    return `Nobody submitted a ${one} in time.`;
+    return `Nobody submitted ${a} in time.`;
   }
   return confirmed
-    ? `The sender didn't submit a ${one} in time.`
+    ? `The sender didn't submit ${a} in time.`
     : `No safety number was confirmed in time, so nothing was ${done}.`;
 }
 
 /**
- * Prints one submission's events through `log`, each file with its label if given; the run itself says
+ * Prints one submission's events through `log`, each file with its label if given, one for each file
+ * field; the run itself says
  * `waiting`. Of a secret it says neither the size nor the sender's name for it (0143 point 6). `thing`
  * is "transfer" for fidant receive, which learns what comes only from the offer (0146).
  */
@@ -489,7 +535,7 @@ export function reporter(
         }
         if (event.unmarked) {
           log(
-            thing === "transfer"
+            thing === "transfer" || thing === "answer"
               ? "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it."
               : event.files.length > 1
                 ? "macOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them."
@@ -522,9 +568,10 @@ function failedMessage(
     case "mismatch":
       return `The sender's reply doesn't match this request: it ${
         {
-          file: "holds a shared secret, not a file",
+          file: "isn't one file",
           files: "doesn't hold a file for each field",
-          secret: "holds a file, not a secret",
+          secret: "isn't one secret",
+          answer: "doesn't hold what each field asks for",
         }[thing]
       }.`;
     case "outdated":
@@ -564,7 +611,7 @@ const errorMessages = ({
   taken: TAKEN,
   differs: `The safety numbers differ, so nothing was ${done}. Run fidant request again for a new link.`,
   check: "The sender turned on their own safety number check, which a request doesn't use.",
-  lost: `The connection to the sender was lost, so no ${thing === "secret" ? "secret" : "file"} was ${done}.`,
+  lost: `The connection to the sender was lost, so no ${oneOf(thing)} was ${done}.`,
   save: `The ${thing} couldn't be saved, so ${removed}.`,
   name: `${
     {
@@ -572,6 +619,7 @@ const errorMessages = ({
       // They are saved only together (0134 point 4).
       files: "A file couldn't be saved under its name, so none was",
       secret: `The secret couldn't be saved as ${TEXT_NAME}`,
+      answer: "A part of the answer couldn't be saved under its name, so nothing was kept",
     }[thing]
   }: the folder doesn't take that name, or has 100 files with it.`,
   ...LINK_PROBLEMS,

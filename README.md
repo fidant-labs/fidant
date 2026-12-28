@@ -2,7 +2,7 @@
 
 Secure file transfer. Files are encrypted in the sender's browser, or in the CLI on the sender's computer when it sends the file itself, and no infrastructure (our servers, hosts, relays, email) can read file content, as long as fidant.se serves the published code (see `docs/how-fidant-works/what-fidant-doesnt-protect-against.md`, "The served code"), except through a peer-to-peer link that Fidant emails, which is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`), text that someone types by mistake after a Slack command, a link the sender's browser posts into a Slack conversation, which Slack keeps (see `docs/how-fidant-works/starting-from-slack.md`), and mail that someone sends to `limit@relay.fidant.se` (see `docs/decisions/0043-relay-share-per-address.md`). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
-fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`). One link holds up to 10 items, files and secrets together. BankID, receipts and the audit log come later. How it works is in `docs/how-fidant-works.md`.
+fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`), also from a CI job (`docs/sending-from-ci.md`). One link holds up to 10 items, files and secrets together. BankID, receipts and the audit log come later. How it works is in `docs/how-fidant-works.md`.
 
 ## Run it locally
 
