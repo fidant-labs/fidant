@@ -29,6 +29,7 @@ The send page also asks before its tab closes, reloads or goes to an address tha
 ## Consequences
 
 - A language switch, a link inside the site and starting a new send load nothing, so they never ask.
+- In Chromium the email address on `/privacy` makes it ask too, though the mail program opens and nothing is lost. An unfinished link already did that.
 - A file without a link is still lost unasked on a load. When the CLI handed it over, that CLI stops, and the person runs it again.
 - After "Leave", the CLI's address loads the page and the secret is gone. After "Stay", the token isn't used and the address still works in a new tab.
 - The question is the browser's own, in its own words, and a browser can leave it out, mostly on phones (0243).
