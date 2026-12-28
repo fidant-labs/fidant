@@ -418,7 +418,7 @@ test("a stall without a relay up sends nothing and only marks the recipient", as
 });
 
 const NAMES_RELAY =
-  " No direct route was found. To allow our relay, run this again with --relay: what you send then goes through our server, still encrypted.";
+  " No direct route was found. To allow our relay, run this again with --relay and send them the new link. The transfer can then go through our server, still encrypted.";
 
 test("a link that finds no direct route names --relay, whether the deadline or the connection ends it", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -434,11 +434,43 @@ test("a link that finds no direct route names --relay, whether the deadline or t
   assert.equal(h.logs[1], `Anna: the connection closed (connection-failed).${NAMES_RELAY}`);
 });
 
-for (const [why, relay, relayUp, stalls, asks] of [
-  ["no relay is up", false, false, true, false],
-  ["--relay was given", true, false, true, false],
-  ["the recipient never answered", false, true, false, false],
-  ["the menu can ask", false, false, true, true],
+test("a submission that finds no direct route names --relay, and a new request link if it needs one", async () => {
+  const h = await start(false);
+  h.open();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const target = await joinRequest(request);
+  const linkId = h.sender.add("", target);
+  assert.ok(linkId);
+  const { peer } = await stall(h, linkId, "a1");
+  peer.onClose?.("connection-failed");
+  assert.deepEqual(h.logs, [
+    "The recipient: the connection closed (connection-failed). No direct route was found. To allow our relay, run this again with --relay. What you send can then go through our server, still encrypted. If the requester's side has stopped waiting, ask them for a new request link first.",
+  ]);
+});
+
+test("--relay isn't named when a stalled link connected after all, or ended for another reason", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const { peer } = await stall(h, linkId, "a1");
+  peer.onOpen?.(silentChannel(), openInfo("direct"));
+  peer.onClose?.("connection-failed");
+  const { peer: other } = await stall(h, linkId, "a2");
+  other.onClose?.("bad-signal");
+  assert.deepEqual(h.logs, [
+    "Anna: the connection closed (connection-failed).",
+    "Anna: the connection closed (bad-signal).",
+  ]);
+});
+
+const NOT_IN_TIME = "Anna: the connection did not open in time.";
+for (const [why, relay, relayUp, stalls, asks, logs] of [
+  ["no relay is up", false, false, true, false, [NOT_IN_TIME]],
+  ["--relay was given", true, true, true, false, []],
+  ["the recipient never answered", false, true, false, false, [NOT_IN_TIME]],
+  ["the menu can ask", false, true, true, true, []],
 ] as const) {
   test(`--relay isn't named when ${why}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -454,7 +486,7 @@ for (const [why, relay, relayUp, stalls, asks] of [
       peer.onSetupStalled?.();
     }
     t.mock.timers.tick(50);
-    assert.deepEqual(h.logs, ["Anna: the connection did not open in time."]);
+    assert.deepEqual(h.logs, logs);
   });
 }
 

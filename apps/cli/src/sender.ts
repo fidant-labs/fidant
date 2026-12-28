@@ -567,9 +567,12 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   /** Names --relay for a link that only our relay could still connect: a stall marks it, with a relay up, only when the relay is refused and nobody is asked (0069). */
   const relayHint = (linkId: string) => {
     const link = findRecipient(controller.state(), linkId);
-    return link?.status === "connecting" && link.stalled && link.turnUp
-      ? " No direct route was found. To allow our relay, run this again with --relay: what you send then goes through our server, still encrypted."
-      : "";
+    if (link?.status !== "connecting" || !link.stalled || !link.turnUp) {
+      return "";
+    }
+    return link.jobKey === undefined
+      ? " No direct route was found. To allow our relay, run this again with --relay and send them the new link. The transfer can then go through our server, still encrypted."
+      : " No direct route was found. To allow our relay, run this again with --relay. What you send can then go through our server, still encrypted. If the requester's side has stopped waiting, ask them for a new request link first.";
   };
   const onEvent = (event: SenderEvent) => {
     switch (event.type) {

@@ -144,9 +144,6 @@ test("a recipient that can use only the relay gets the file from the CLI", async
   }
 });
 
-// FID-719: the page keeps the grant in the tab's session storage, so after a reload its first
-// attempt still starts with the relay. Without it the page would start STUN only, gather nothing,
-// and wait for a restart-offer the CLI can't send.
 test("without --relay the CLI names it when a recipient can use only the relay", async ({
   actor,
   leaks,
@@ -176,7 +173,9 @@ test("without --relay the CLI names it when a recipient can use only the relay",
     const ended = await cli.exited;
     expect(ended.stderr.includes(secret), leakFailed("the secret on stderr")).toBe(false);
     expect(ended.code, ended.stderr).toBe(124);
-    expect(ended.stderr).toContain("To allow our relay, run this again with --relay:");
+    expect(ended.stderr).toContain(
+      "To allow our relay, run this again with --relay and send them the new link.",
+    );
   } finally {
     if (cli) {
       cli.child.kill();
@@ -186,6 +185,9 @@ test("without --relay the CLI names it when a recipient can use only the relay",
   }
 });
 
+// FID-719: the page keeps the grant in the tab's session storage, so after a reload its first
+// attempt still starts with the relay. Without it the page would start STUN only, gather nothing,
+// and wait for a restart-offer the CLI can't send.
 test("a relay-only recipient that reloads after the grant still gets the file", async ({
   actor,
   leaks,

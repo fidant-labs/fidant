@@ -493,7 +493,9 @@ export function reporter(
       case "relay-wait":
         oncePerDrop("Waiting for the sender to allow our relay…");
         oncePerDrop(
-          "They must have their page or the CLI's menu open and answer there. Without the menu, the CLI can't ask them: they have to run it again with --relay.",
+          thing === "transfer"
+            ? "They must have their page or the CLI's menu open and answer there. Without the menu, the CLI can't ask them: they have to run it again with --relay and send you the new link."
+            : "They must have their page open and answer there. fidant submit can't ask them: they have to run it again with --relay. If this run has ended by then, start a new one and send them its link.",
         );
         break;
       case "relay-wait-long":
