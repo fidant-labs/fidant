@@ -373,7 +373,7 @@ export const transfer = {
         "The safety number wasn't confirmed within 5 minutes. The link still works if you want to try again.",
       /** `warned`: the card says already that someone may have been in between. */
       limit: (times: number, channel: string | undefined, warned: boolean) =>
-        `The check failed ${times} times, so this link no longer works. ${warned ? "" : "Someone may be trying to get between you. "}${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
+        `The check failed ${times} times, so this link no longer works. ${warned ? "" : "Someone may be trying to get between you. "}${channel ? `Create a new link for ${channel}.` : "Add the recipient under another name for a new link."}`,
     },
     fileFirst: "Add a file or a secret first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,

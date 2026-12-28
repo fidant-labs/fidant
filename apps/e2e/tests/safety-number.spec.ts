@@ -367,13 +367,18 @@ test.describe("safety number", () => {
     const card = recipientRow(sender, name);
     await expect(
       card.getByText(
-        "The check failed 5 times, so this link no longer works. Add the recipient again for a new link.",
+        "The check failed 5 times, so this link no longer works. Add the recipient under another name for a new link.",
       ),
     ).toBeVisible();
     await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
     await expect(recipientRow(sender, name).getByRole("button", { name: /^Copy/ })).toHaveCount(0);
     await recipient.getByRole("button", { name: "Try again" }).click();
     await expect(recipient.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
+
+    // What the card advises works, and leaves the warning where it was.
+    const fresh = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna again"), true);
+    expect(fresh).not.toBe(link);
+    await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
   });
 
   test("an unconfirmed safety number ends 5 minutes after it opens", async ({

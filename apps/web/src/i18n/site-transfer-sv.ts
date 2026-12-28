@@ -320,7 +320,7 @@ export const transfer: TransferText = {
       expired:
         "Kontrollnumret bekräftades inte inom 5 minuter. Länken fungerar fortfarande om du vill försöka igen.",
       limit: (times: number, channel: string | undefined, warned: boolean) =>
-        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. ${warned ? "" : "Någon kan försöka ta sig in mellan er. "}${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
+        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. ${warned ? "" : "Någon kan försöka ta sig in mellan er. "}${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren under ett annat namn för en ny länk."}`,
     },
     fileFirst: "Lägg till en fil eller en hemlighet först.",
     full: (max: number) => `Du kan skicka till högst ${max} personer åt gången.`,
