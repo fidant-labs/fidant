@@ -70,6 +70,7 @@ import {
   type DoneItem,
   doneTitle,
   type HeadingTag,
+  holdsBack,
   holdsUnsaved,
   type LinkPage,
   losesOnLeave,
@@ -548,7 +549,20 @@ export function ReceivePage({
           settle([]);
           return;
         }
+        const ask = () => {
+          state.save = pick;
+          setView({
+            s: "save",
+            offer: item,
+            ...(folder ? { folder: true } : !one && { file: file.name }),
+          });
+        };
         const pick = () => {
+          // The number was said to differ since Receive (decision 0245).
+          if (holdRef.current) {
+            ask();
+            return;
+          }
           state.save = undefined;
           // First thing: the save dialog or folder picker needs the click's activation.
           const pending = folder
@@ -572,12 +586,7 @@ export function ReceivePage({
                 return;
               }
               if (isPickerLapsed(error) || isPickerCancel(error)) {
-                state.save = pick;
-                setView({
-                  s: "save",
-                  offer: item,
-                  ...(folder ? { folder: true } : !one && { file: file.name }),
-                });
+                ask();
               } else {
                 signal.removeEventListener("abort", end);
                 reject(error);
@@ -670,7 +679,7 @@ export function ReceivePage({
             resolve(sink);
           };
           // A one-to-one answer under the cap is taken without a click, once neither a typed
-          // fingerprint nor an unconfirmed safety number holds it (decisions 0120 and 0121).
+          // fingerprint nor a safety number holds it (decisions 0120, 0121 and 0245).
           if (oneToOne && takesOffer(oneToOne.fields, received)) {
             state.unasked = true;
             if (!holdRef.current) {
@@ -790,15 +799,22 @@ export function ReceivePage({
       return;
     }
     const words = t.receive.notify;
+    const held = holdsBack({ view, held: holdFile });
     if (view.s === "done") {
       const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
       const files = kinds.filter((item) => item.kind === "file").length;
       trace({ t: "received", files, secrets: kinds.length - files });
       const unsaved = unsavedFiles(view);
       notify(
-        doneTitle(t, view),
-        unsaved > 0 ? words.unsavedBody(unsaved) : words.doneBody(secretsAlone(view)),
+        doneTitle(t, view, holdFile),
+        held
+          ? words.stoppedBody
+          : unsaved > 0
+            ? words.unsavedBody(unsaved)
+            : words.doneBody(secretsAlone(view)),
       );
+    } else if (held) {
+      notify(t.request.bar.held, words.stoppedBody);
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
     } else if (view.s === "save") {
@@ -960,7 +976,16 @@ export function ReceivePage({
       );
       break;
     case "save":
-      body = <SaveStep {...file} view={view} picking={picking} onSave={onSave} onStop={onStop} />;
+      body = (
+        <SaveStep
+          {...file}
+          view={view}
+          holdFile={holdFile}
+          picking={picking}
+          onSave={onSave}
+          onStop={onStop}
+        />
+      );
       break;
     case "receiving":
       body = <ReceivingStep {...file} view={view} />;
@@ -991,6 +1016,7 @@ export function ReceivePage({
           check={false}
           sent={view.s === "receiving" ? share(view.bytes, view.offer.size) : 0}
           stopped={view.s === "declined" ? "opened" : undefined}
+          held={holdsBack({ view, held: holdFile })}
         />
       )}
       {/* A new key per step makes its heading a new node, so moving focus there is announced. */}

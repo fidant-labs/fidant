@@ -3,7 +3,7 @@
 // sender with the receive page it holds. The rules are the decisions': the link and the card 0063,
 // 0084 and 0112, the held join 0074, the pin 0084 and 0107, the fingerprint 0084 and 0107, the
 // safety number 0120, taking an answer without a click 0121, group requests 0108, 0116, 0118,
-// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227.
+// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227 and 0236.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
@@ -12,12 +12,7 @@ import { answerClosed } from "@fidant/transfer/closed-link";
 import type { Field } from "@fidant/transfer/form";
 import { groupWaits, MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
-import {
-  fingerprintResult,
-  holdsFile,
-  type NumberCheck,
-  numberMatched,
-} from "@fidant/transfer/request-pin";
+import { fingerprintResult, holdsFile, type NumberCheck } from "@fidant/transfer/request-pin";
 import type { ServerWatch } from "@fidant/transfer/server-watch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
@@ -39,7 +34,7 @@ import { writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import { useAskFirst } from "../../lib/use-ask-first.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
-import type { LinkPage } from "../receive/view.ts";
+import { holdsBack, type LinkPage, savedFile, type View } from "../receive/view.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 import { Submissions } from "./Submissions.tsx";
@@ -150,6 +145,8 @@ export function RequestLink({
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
+  // What a one-person link's receive page shows.
+  const [view, setView] = useState<View | undefined>(undefined);
   const [senderKey, setSenderKey] = useState<string | undefined>(undefined);
   // Keyed to the sender key it was computed from, so a fingerprint never outlives its key.
   const [computed, setComputed] = useState<{ key: string; fingerprint: string } | undefined>();
@@ -283,20 +280,39 @@ export function RequestLink({
   const result = fingerprintResult(typed, actual);
   // A typed fingerprint holds the file back while the sender key's own is still being computed.
   const checking = senderKey !== undefined && actual === undefined && result !== "empty";
-  const holdFile = holdsFile(result, !check || numberMatched(numbers, senderKey)) || checking;
+  const holdFile =
+    holdsFile(result, check ? { check: numbers, key: senderKey } : undefined) || checking;
   // The check's line speaks only of the current sender key's verdict.
   const mine = check && numbers?.key === senderKey ? numbers : undefined;
-  const numberText =
-    mine?.said === true
-      ? a.number.matched
-      : mine?.said === false
-        ? a.number.differed
-        : mine?.number !== undefined
-          ? a.number.unanswered
-          : "";
+  // Once the answer is in, its connection is gone, and no new number comes on a used link.
+  const late =
+    numbers?.lastCheck !== "differed"
+      ? undefined
+      : view?.s === "receiving"
+        ? a.number.differedArriving
+        : view?.s === "done"
+          ? [
+              holdsBack({ view, held: true }) && a.number.differedArrived,
+              a.number.differedTalk,
+              savedFile(view) && a.number.differedSaved,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : undefined;
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
+  const numberText =
+    mine?.said === true
+      ? a.number.matched
+      : (late ??
+        (mine?.said === false
+          ? result === "match" && comparable
+            ? `${a.number.differedMatch} ${view?.s === "offer" ? a.number.compareOrDecline : a.number.compareAgain}`
+            : a.number.differed
+          : mine?.number !== undefined
+            ? a.number.unanswered
+            : ""));
 
   // Before the receive page's own effects, in which it takes what the answer lets through.
   useLayoutEffect(() => {
@@ -322,6 +338,9 @@ export function RequestLink({
     ? stopped || (full && paired.length === 0)
     : status === "done" || status === "unsaved";
   const ended = group && done;
+  // A matching fingerprint lets an answer through without the number, so a check cut off says nothing more.
+  const lastCheck =
+    (done || result === "match") && numbers?.lastCheck === "cut" ? undefined : numbers?.lastCheck;
   // The memory each pairing reserves, and the other group cards' files and reservations. A full
   // link parks nothing more.
   const unit = pairingBytes(fields);
@@ -391,6 +410,7 @@ export function RequestLink({
       ended && answers && made && !preview
         ? answerClosed({
             request: made,
+            listed: listed.current,
             signalingUrl: defaultSignalingUrl(),
             relayUrls: namedRelayUrls(),
           })
@@ -493,16 +513,37 @@ export function RequestLink({
               matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
-              onBar={(bar) => onBar(linkKey, key, bar)}
+              onBar={(bar) => {
+                setView(group ? undefined : bar?.view);
+                onBar(linkKey, key, bar);
+              }}
               shown={shown}
             />
           ))}
         {check && (
+          // As on the send page's card: apart from the answer, so a new sender doesn't take it away.
+          <p
+            id={`${id}-warning`}
+            class={`mt-3 mb-0 flex items-center gap-1.5 text-[0.9rem] empty:sr-only ${lastCheck === "differed" ? "text-destructive" : ""}`}
+            role="status"
+          >
+            {lastCheck === "differed" ? (
+              <>
+                <Icon name="alert" />
+                <span>{t.send.check.mismatched}</span>
+              </>
+            ) : (
+              lastCheck && t.send.check.cut
+            )}
+          </p>
+        )}
+        {check && (
           // Always there, so a screen reader hears each answer, and focus has a place after one.
           <p
             data-status={checkId(linkKey)}
+            aria-describedby={lastCheck && `${id}-warning`}
             tabIndex={-1}
-            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
+            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said ? "text-success" : "text-muted-foreground"}`}
             aria-live="polite"
           >
             {numberText}
@@ -575,6 +616,7 @@ export function RequestLink({
             {/* Always there, so a screen reader announces each result as it changes. */}
             <p
               id={`${id}-result`}
+              data-holds={holdsFile(result) || undefined}
               class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
               aria-live="polite"
             >

@@ -6,7 +6,9 @@ import {
   barOf,
   type DoneItem,
   doneTitle,
+  holdsBack,
   losesOnLeave,
+  savedFile,
   secretsAlone,
   unreadableView,
   unsavedFiles,
@@ -90,6 +92,37 @@ test("the page says that files aren't saved until each one it holds is downloade
   assert.deepEqual(says(done(false, [item("file"), item("file")])), [0, ...complete]);
   assert.deepEqual(says({ ...done(false), blob }), [0, ...complete]);
   assert.equal(unsavedFiles({ s: "connecting" }), 0);
+});
+
+test("the page never says that a held answer is ready or here", () => {
+  const blob = new Blob();
+  const file = { ...item("file"), blob };
+  const answers = done(false, [{ ...item("text", "Size"), blob }]);
+  const saved = done(false, [{ ...file, saved: true }]);
+  const onDisk = done(false, [item("file"), item("file")]);
+  const held = [
+    { s: "offer", offer: answers.offer },
+    { s: "save", offer: answers.offer },
+    answers,
+    done(false, [file]),
+    { ...done(false), blob },
+  ] as const;
+  for (const view of held) {
+    assert.equal(holdsBack({ view, held: true }), true, view.s);
+    assert.equal(holdsBack({ view, held: false }), false, view.s);
+    const { main, sub, done } = barOf(en, view, true);
+    assert.deepEqual([main, sub, done], ["The reply is held", undefined, false], view.s);
+    assert.equal(barOf(sv, view, true).main, "Svaret hålls kvar");
+  }
+  assert.equal(doneTitle(en, answers, true), "The reply is held");
+  // A file that is on the disk already can't be held.
+  for (const view of [saved, onDisk, done(false)]) {
+    assert.equal(holdsBack({ view, held: true }), false);
+    assert.equal(doneTitle(en, view, true), "Download complete");
+    assert.equal(savedFile(view), true);
+  }
+  assert.equal(savedFile(answers), false);
+  assert.equal(savedFile(done(false, [file])), false);
 });
 
 test("closing the tab asks while a file is held, and on a request while its link waits", () => {
