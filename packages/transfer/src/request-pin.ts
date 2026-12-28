@@ -23,8 +23,9 @@ import type { LastCheck } from "./sender-state.ts";
 //
 // While `holdsFile` is true (a typed fingerprint that is no match or incomplete, or one still being
 // worked out, or, on a Safety-number link, no "It matches" for the current key unless the typed
-// fingerprint matches in full), the page takes no answer, not even one under the cap (decision
-// 0121), and holds Download and Show of one it already took. An empty field holds nothing back.
+// fingerprint matches in full, or a number that differed and none that matched since, whatever the
+// fingerprint says), the page takes no answer, not even one under the cap (decision 0121), and holds
+// Download and Show of one it already took. An empty field holds nothing back.
 
 /** Whether the page pairs with a sender's public key: any before the pin, only the pinned one after. */
 export function takesSender(pinned: string | undefined, offered: string): boolean {
@@ -64,10 +65,20 @@ export function fingerprintResult(typed: string, actual: string | undefined): Fi
  * Download or Show of one it already took. A typed fingerprint that isn't the whole right one is no match, so an incomplete one holds the file
  * back too; an empty field compares nothing and holds back nothing. On a Safety-number link,
  * `numberMatched` is false until the requester says "It matches" for the current sender key, which
- * holds the file back too, unless the typed fingerprint matches (decision 0120 point 6).
+ * holds the file back too, unless the typed fingerprint matches (decision 0120 point 6). A number the
+ * requester said differs (`lastCheck`) holds it until one matches, also then (decision 0245).
  */
-export function holdsFile(result: FingerprintResult, numberMatched = true): boolean {
-  return result === "no-match" || result === "incomplete" || (!numberMatched && result !== "match");
+export function holdsFile(
+  result: FingerprintResult,
+  numberMatched = true,
+  lastCheck?: LastCheck,
+): boolean {
+  return (
+    result === "no-match" ||
+    result === "incomplete" ||
+    lastCheck === "differed" ||
+    (!numberMatched && result !== "match")
+  );
 }
 
 /**

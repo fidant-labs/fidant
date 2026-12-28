@@ -515,7 +515,7 @@ export const transfer = {
       "This browser keeps everything you receive in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
     /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
-    held: "Shown once you have checked who sent it.",
+    held: "Not shown, because you haven't confirmed who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
     bundle: {
       title: "The sender answered your request",
@@ -790,6 +790,12 @@ export const transfer = {
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
       differed: "What they send stays held. Decline it, or wait for a new sender.",
+      /** The typed key fingerprint matches (decision 0245). */
+      differedMatch:
+        "The key fingerprint matches, but you said that the safety number differs. What they send stays held until you confirm a number. You can also decline it, or wait for a new sender.",
+      /** The answer is arriving, or has arrived. */
+      differedLate:
+        "This had already started to arrive. The page can't hold back what you have seen or chosen to save, so don't trust that until you know who sent it. The rest stays held.",
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",

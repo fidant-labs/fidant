@@ -296,6 +296,13 @@ const ONE = {
   waiting: { view: WAITING },
   receiving: { view: { s: "receiving", offer: BUNDLE_OFFER, bytes: SIZE * 0.4, left: 12 } },
   number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER, sender: FINGERPRINT },
+  differs: {
+    number: NUMBER,
+    said: false,
+    lastCheck: "differed",
+    typed: FINGERPRINT,
+    sender: FINGERPRINT,
+  },
   unsaved: { view: arrivedFile() },
   done: { view: arrivedFile(true) },
   failed: { view: { s: "refused", problem: "senderLeft" } },
@@ -795,6 +802,12 @@ export const STATES: readonly DevState[] = [
   }),
   ask(3, "A safety number to compare after one that was cut off", {
     each: [{ ...ONE.number, lastCheck: "cut" }],
+  }),
+  ask(3, "A safety number that differs, a fingerprint that matches", {
+    each: [{ ...ONE.number, ...ONE.differs }],
+  }),
+  ask(4, "A safety number that differs, already arriving", {
+    each: [{ ...ONE.receiving, ...ONE.differs }],
   }),
   ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
   ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),

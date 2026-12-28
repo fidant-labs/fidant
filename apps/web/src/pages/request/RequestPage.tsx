@@ -79,8 +79,8 @@ export type RequestPreview = ReceivePreview & {
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
   lostServer?: boolean;
-  /** Each link in a state of its own, with the safety number it asks to compare and why one before wasn't confirmed, in place of `links`. */
-  each?: (RequestPreview & { number?: string; lastCheck?: LastCheck })[];
+  /** Each link in a state of its own, with the safety number it asks to compare, whether the requester answered it and why one before wasn't confirmed, in place of `links`. */
+  each?: (RequestPreview & { number?: string; said?: boolean; lastCheck?: LastCheck })[];
 };
 
 /** `all` with `key` set, or without it once `value` is undefined. */
@@ -282,14 +282,14 @@ export function RequestPage({
     );
     setChecks(
       Object.fromEntries(
-        (preview.each ?? []).map(({ number, lastCheck }, i) => [
+        (preview.each ?? []).map(({ number, said, lastCheck }, i) => [
           i,
           number
             ? {
                 key: "preview",
                 number,
-                said: undefined,
-                later: true,
+                said,
+                later: said === undefined,
                 ...(lastCheck && { lastCheck }),
               }
             : undefined,

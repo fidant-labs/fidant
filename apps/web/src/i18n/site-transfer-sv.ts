@@ -446,7 +446,7 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller allt du tar emot i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
-    held: "Visas när du har kontrollerat vem som skickade det.",
+    held: "Visas inte, eftersom du inte har bekräftat vem som skickade det.",
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
       receive: "Ta emot",
@@ -706,6 +706,10 @@ export const transfer: TransferText = {
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
       differed: "Det de skickar hålls kvar. Avböj det, eller vänta på en ny avsändare.",
+      differedMatch:
+        "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig. Det de skickar hålls kvar tills du bekräftar ett nummer. Du kan också avböja det, eller vänta på en ny avsändare.",
+      differedLate:
+        "Det här hade redan börjat komma fram. Sidan kan inte hålla kvar det du har sett eller valt att spara, så lita inte på det förrän du vet vem som skickade det. Resten hålls kvar.",
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",

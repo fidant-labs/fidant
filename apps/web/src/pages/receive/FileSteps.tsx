@@ -299,12 +299,14 @@ export function OfferStep({
 
 export function SaveStep({
   view,
+  holdFile,
   picking,
   onSave,
   onStop,
   ...file
 }: FileStepProps & {
   view: Extract<View, { s: "save" }>;
+  holdFile: boolean;
   /** A save dialog or folder picker is open. */
   picking: boolean;
   onSave(): void;
@@ -317,7 +319,12 @@ export function SaveStep({
       <OfferBox view={view} fields={file.fields} group={file.group}>
         <div class="flex flex-col gap-3">
           <StepActions stack>
-            <Button wrap onClick={onSave} disabled={picking} aria-describedby={`${id}-where`}>
+            <Button
+              wrap
+              onClick={onSave}
+              disabled={picking || holdFile}
+              aria-describedby={`${id}-where`}
+            >
               <Icon name="download" class="size-4" />{" "}
               {view.folder
                 ? t.receive.sent.chooseFolder

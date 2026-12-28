@@ -150,6 +150,8 @@ export function RequestLink({
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
+  // A one-person link's answer is arriving or has arrived.
+  const [arrives, setArrives] = useState(false);
   const [senderKey, setSenderKey] = useState<string | undefined>(undefined);
   // Keyed to the sender key it was computed from, so a fingerprint never outlives its key.
   const [computed, setComputed] = useState<{ key: string; fingerprint: string } | undefined>();
@@ -283,17 +285,22 @@ export function RequestLink({
   const result = fingerprintResult(typed, actual);
   // A typed fingerprint holds the file back while the sender key's own is still being computed.
   const checking = senderKey !== undefined && actual === undefined && result !== "empty";
-  const holdFile = holdsFile(result, !check || numberMatched(numbers, senderKey)) || checking;
+  const holdFile =
+    holdsFile(result, !check || numberMatched(numbers, senderKey), numbers?.lastCheck) || checking;
   // The check's line speaks only of the current sender key's verdict.
   const mine = check && numbers?.key === senderKey ? numbers : undefined;
   const numberText =
     mine?.said === true
       ? a.number.matched
-      : mine?.said === false
-        ? a.number.differed
-        : mine?.number !== undefined
-          ? a.number.unanswered
-          : "";
+      : arrives && numbers?.lastCheck === "differed"
+        ? a.number.differedLate
+        : mine?.said === false
+          ? result === "match"
+            ? a.number.differedMatch
+            : a.number.differed
+          : mine?.number !== undefined
+            ? a.number.unanswered
+            : "";
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
@@ -480,7 +487,10 @@ export function RequestLink({
               matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
-              onBar={(bar) => onBar(linkKey, key, bar)}
+              onBar={(bar) => {
+                setArrives(!group && (bar?.view.s === "receiving" || bar?.view.s === "done"));
+                onBar(linkKey, key, bar);
+              }}
               shown={shown}
             />
           ))}

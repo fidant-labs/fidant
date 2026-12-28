@@ -89,6 +89,22 @@ test("holdsFile holds a Safety-number link's file until it matches, unless the f
   assert.equal(holdsFile("empty", true), false);
 });
 
+test("a number that differed holds the file with a matching fingerprint too, until one matches", () => {
+  const holds = (check: NumberCheck | undefined) =>
+    holdsFile("match", numberMatched(check, check?.key), check?.lastCheck);
+  const asked = numberCheck(undefined, "A", "123 456");
+  assert.equal(holds(asked), false, "not compared yet");
+  assert.equal(holds(numberCheck(asked, "A", undefined)), false, "cut off");
+  const differed = answerCheck(asked, "123 456", false);
+  assert.equal(holds(differed), true);
+  assert.equal(holds({ ...(differed as NumberCheck), said: undefined }), true, "Compare number");
+  const again = numberCheck(differed, "A", "222 333");
+  assert.equal(holds(again), true, "it connected again");
+  assert.equal(holds(numberCheck(differed, "B", "654 321")), true, "another sender connected");
+  assert.equal(holds(answerCheck(again, "123 456", false)), true, "about a replaced number");
+  assert.equal(holds(answerCheck(again, "222 333", true)), false);
+});
+
 test("numberCheck keeps a verdict for its sender key and asks again for another", () => {
   let check = numberCheck(undefined, "A", "123 456");
   assert.deepEqual(check, { key: "A", number: "123 456", said: undefined, later: false });

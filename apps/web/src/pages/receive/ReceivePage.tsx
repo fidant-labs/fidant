@@ -677,7 +677,7 @@ export function ReceivePage({
             resolve(sink);
           };
           // A one-to-one answer under the cap is taken without a click, once neither a typed
-          // fingerprint nor an unconfirmed safety number holds it (decisions 0120 and 0121).
+          // fingerprint nor a safety number holds it (decisions 0120, 0121 and 0245).
           if (oneToOne && takesOffer(oneToOne.fields, received)) {
             state.unasked = true;
             if (!holdRef.current) {
@@ -872,7 +872,7 @@ export function ReceivePage({
   }, [holdFile, view]);
 
   const onSave = () => {
-    if (view.s === "save") {
+    if (view.s === "save" && !holdFile) {
       ownOf()?.save?.();
     }
   };
@@ -963,7 +963,16 @@ export function ReceivePage({
       );
       break;
     case "save":
-      body = <SaveStep {...file} view={view} picking={picking} onSave={onSave} onStop={onStop} />;
+      body = (
+        <SaveStep
+          {...file}
+          view={view}
+          holdFile={holdFile}
+          picking={picking}
+          onSave={onSave}
+          onStop={onStop}
+        />
+      );
       break;
     case "receiving":
       body = <ReceivingStep {...file} view={view} />;
