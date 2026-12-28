@@ -1400,7 +1400,7 @@ test.describe("submitting to a request with the CLI", () => {
       await expect.poll(parks).toBe(2);
 
       // A's channel holds what it sends, so A stays paired while B submits. B starts once the CLI
-      // parked again for A's second pairing: a host that comes before A's key gets `already-hosted`.
+      // parked again for A's second pairing, so it pairs at once.
       await a.evaluate(() => {
         (globalThis as { held?: boolean }).held = true;
       });
@@ -1458,6 +1458,36 @@ test.describe("submitting to a request with the CLI", () => {
         expect(message).toMatchObject({ wait: true, group: true });
       }
       expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
+    });
+
+    test("a sender that never sends its key keeps nobody else out of a fidant request --group link", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // --group came after 0.17.0 (decision 0128).
+      needsCliAfter("0.17.0");
+      // The CLI's own connect timeout (30 s) and its 5 s before it waits again run in real time.
+      test.setTimeout(90_000);
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size: 31_000 }));
+      const from = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name, from], "--group");
+      const saved = printed(cli, /^(\/.+)\n/m, "stdout");
+      const link = await cli.link;
+
+      const mute = await demo.open("mute");
+      await mute.goto("/");
+      await pairSilently(mute, new URL(link).pathname.split("/").at(-1) ?? "");
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, link, file, from);
+      expect(await saved).toBe(join(folder, file.name));
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+      expect(sent.stderr).not.toContain("holds this request for another connection");
+      cli.child.kill("SIGTERM");
+      expect((await cli.exited).code).toBe(143);
     });
 
     test.describe("in a terminal", () => {
@@ -4253,6 +4283,30 @@ async function holdPairing(holder: Page, linkId: string): Promise<void> {
   );
 }
 
+/** Hosts the link on a raw socket that pairs and never sends its key, and hosts anew at `left`. */
+async function pairSilently(mute: Page, linkId: string): Promise<void> {
+  await mute.evaluate(
+    (link) =>
+      new Promise<void>((resolve, reject) => {
+        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
+        const host = (links: string[]) =>
+          socket.send(JSON.stringify({ t: "host", links, turn: false }));
+        socket.addEventListener("error", () => reject(new Error("silent sender's socket error")));
+        socket.addEventListener("open", () => host([link]));
+        socket.addEventListener("message", (event) => {
+          const { t } = JSON.parse(String(event.data)) as { t: string };
+          if (t === "joined") {
+            resolve();
+          } else if (t === "left") {
+            host([]);
+            host([link]);
+          }
+        });
+      }),
+    linkId,
+  );
+}
+
 /** The joins a group card parked so far, each page's attempt once, however often it asks again after `busy`. */
 async function groupParks(observed: (name: string) => Observed): Promise<number> {
   const joins = (await pageFrames(observed, "frame-sent")).filter(
@@ -4319,8 +4373,7 @@ test("two senders submit to one group link at once while a third holds a pairing
 
   // Each Submit hosts the link again and pairs at once. A's channel holds what it sends, so its
   // transfer is still in flight while B pairs, submits and is listed. B submits once the card
-  // parked again for A's pairing: a host that comes between `joined` and A's key gets
-  // `already-hosted`.
+  // parked again for A's pairing, so it pairs at once.
   const senders = [a, b];
   for (const [i, sender] of senders.entries()) {
     await sender.getByLabel(label).fill(texts[i] ?? "");
@@ -4538,6 +4591,56 @@ test("a group link cuts a sender that never offers and one that stalls, and the 
   await expect(listed(texts[0])).toBeVisible();
   await expect(submitted(a)).toBeVisible();
   await expect(listed(label)).toHaveCount(2);
+});
+
+test("a sender that never sends its key, and four that never offer, keep no other sender out of a group link", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createLink(page, "group");
+  const linkId = new URL(link).pathname.split("/").at(-1) ?? "";
+  await expect.poll(() => groupParks(observed)).toBe(1);
+  const hosted = (sender: string) =>
+    expect
+      .poll(async () =>
+        (await pageFrames(observed, "frame-sent", sender)).some((m) => m.t === "host"),
+      )
+      .toBe(true);
+
+  // The silent sender holds the card's only join, and a second sender comes after it.
+  const mute = await demo.open("mute");
+  await mute.goto("/");
+  await pairSilently(mute, linkId);
+  const a = await openSubmit(demo, link, "sender");
+  await hosted("sender");
+  // The connect timeout ends the silent pairing, and the card parks again 5 s later.
+  await page.clock.fastForward(30_000);
+  await page.clock.fastForward(5_000);
+  await expect(a.getByLabel(label)).toBeVisible();
+  // The card's next join went to the silent sender, alone in line, so the card parks 5 s after it leaves.
+  await mute.close();
+  await expect.poll(async () => (await sockets(observed)).open).toBe(0);
+  await page.clock.fastForward(5_000);
+
+  // Four senders send their key and nothing else, as while their users leave the relay question.
+  for (const i of [1, 2, 3, 4]) {
+    const holder = await demo.open(`holder-${i}`);
+    await holder.goto("/");
+    // The card's join waits beside the pairings so far.
+    await expect.poll(async () => (await sockets(observed)).open).toBe(i);
+    await holdPairing(holder, linkId);
+  }
+  const b = await openSubmit(demo, link, "sender-b");
+  await hosted("sender-b");
+  await page.clock.fastForward(GROUP_OFFER_MS);
+  await expect(b.getByLabel(label)).toBeVisible();
 });
 
 harness("a group link takes a form with a file field", async ({ actor }) => {
@@ -4881,7 +4984,9 @@ test("a hand-written template link opens step 1 with its fields, and the link ma
     `/request#t={"v":1,"fields":[{"kind":"file","label":"${label}"},{"kind":"choice","label":"${choiceLabel}","options":["${options.join('","')}"],"multi":true}]}`,
   );
   await expect(
-    page.getByText("These fields come from a template link. Check them before you create a link."),
+    page.getByText(
+      "This form comes from a template link. Check the fields here, and who submits in step 2, before you create a link.",
+    ),
   ).toBeVisible();
   await expect(page.getByRole("group", { name: "File", exact: true })).toHaveCount(1);
   const labels = page.getByLabel("Label", { exact: true });
@@ -4927,9 +5032,10 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await addField(page, "text", label);
   const requester = makeName(leaks, canary, "Requester");
   await page.getByLabel("Your name").fill(requester);
-  // The pick goes along (decision 0123).
+  // The pick goes along (decision 0123), and its limit (0225).
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("radio", { name: "A group" }).check();
+  await page.getByLabel("Stop after").fill("8");
   await copy.click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -4945,12 +5051,16 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
   const next = colleague.getByRole("button", { name: "Continue" });
   const group = colleague.getByRole("radio", { name: "A group" });
+  const max = colleague.getByLabel("Stop after");
   await next.click();
   await expect(group).toBeChecked();
+  await expect(max).toHaveValue("8");
 
-  // A new request starts from the template's field and pick again, not from the last ones made.
+  // A new request starts from the template's field, pick and limit again, not from the last ones made.
   await colleague.getByLabel("Label", { exact: true }).fill(`${label} edited`);
+  await max.fill("9");
   await colleague.getByRole("button", { name: "Add link" }).click();
+  await expect(colleague.getByText("0 of up to 9 submissions")).toBeVisible();
   await colleague.getByRole("radio", { name: "One person" }).check();
   await colleague.getByRole("button", { name: "Stop collecting" }).click();
   await colleague
@@ -4963,6 +5073,7 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await expect(colleague.getByLabel("Label", { exact: true })).toBeEnabled();
   await next.click();
   await expect(group).toBeChecked();
+  await expect(max).toHaveValue("8");
 });
 
 test("a failed Copy template link keeps the link on the page after the note clears", async ({

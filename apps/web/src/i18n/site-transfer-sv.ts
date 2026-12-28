@@ -732,7 +732,8 @@ export const transfer: TransferText = {
       fromTooLong:
         "Ditt namn och formuläret är för långa tillsammans. Korta ditt namn, en etikett eller ett alternativ.",
       heading: "Vad du ber om",
-      fromTemplate: "Fälten kommer från en mallänk. Kontrollera dem innan du skapar en länk.",
+      fromTemplate:
+        "Formuläret kommer från en mallänk. Kontrollera fälten här och vem som skickar in i steg 2 innan du skapar en länk.",
       badTemplate: "Mallänken går inte att läsa, så formuläret börjar tomt.",
       copyTemplate: "Kopiera mallänk",
       templateFormat: "Bygger du formuläret åt någon annan? Mallänkens format finns på",
