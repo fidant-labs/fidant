@@ -20,6 +20,7 @@ import {
   fakeSavePicker,
   focusSettled,
   test as harness,
+  loseReceipt,
   makeName,
   openTraces,
   recipientRow,
@@ -791,6 +792,52 @@ test("a file that is whole when the connection drops is kept, and the page says 
   );
   await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
   expect((await calls())?.at(-1), "neither aborted nor removed").toBe("close");
+});
+
+test("a send whose receipt was lost says that it may have arrived, through later tries until a receipt comes", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(loseReceipt));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+  const card = recipientRow(sender, name);
+  const now = card.getByText(
+    "What you sent may have arrived, so ask them before you send it again.",
+    { exact: true },
+  );
+  const earlier = card.getByText(
+    "An earlier try may have arrived, so ask them before you send it again.",
+    { exact: true },
+  );
+  const count = (text: string) => sender.getByRole("status").getByText(text);
+
+  const first = await demo.open("recipient-1");
+  await first.goto(link);
+  expect(sha256Hex(await download(first, file))).toBe(sha256Hex(file.bytes));
+  await expect(now).toBeVisible();
+  await expect(
+    card.getByText(`The transfer through ${name}'s link was interrupted.`),
+  ).toBeVisible();
+  await expect(count("0\u00a0of\u00a01\u00a0delivered, 1 may have arrived.")).toBeAttached();
+
+  // Someone opens the link again and leaves.
+  const second = await demo.open("recipient-2");
+  await second.goto(link);
+  await expect(takeButton(second)).toBeVisible();
+  await expect(earlier).toBeVisible();
+  await second.close();
+  await expect(card.getByText(`Waiting for ${name}'s link to be opened again`)).toBeVisible();
+  await expect(earlier).toBeVisible();
+
+  const third = await demo.open("recipient-3");
+  await third.goto(link);
+  expect(sha256Hex(await download(third, file))).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, name)).toBeAttached();
+  await expect(card.getByText("may have arrived")).toHaveCount(0);
+  await expect(sender.getByText("may have arrived")).toHaveCount(0);
 });
 
 test("a Try again refused as busy keeps the part, and the next one sends only the rest", async ({

@@ -289,6 +289,37 @@ test("a row whose safety number differed says so under it, whatever it does next
   }
 });
 
+test("a row whose delivery may have arrived says so under it and in the count, and a warning comes first", async () => {
+  const { INTERRUPTED } = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const lines = (fields: Partial<Recipient>) =>
+    render({
+      menu,
+      file,
+      sender: { recipients: [recipient("Anna", { unconfirmed: true, ...fields })] },
+      style: plain,
+      upgrade,
+    });
+  const now = "      What you sent may have arrived. Ask them before you send it again.";
+  const earlier = "      An earlier try may have arrived. Ask them before you send it again.";
+  assert.ok(Math.max(now.length, earlier.length) <= 80);
+  const lost = lines({ status: "waiting", error: INTERRUPTED });
+  assert.ok(lost.includes(now));
+  assert.ok(lost.includes("  0 of 1 delivered, 1 may have arrived"));
+  const again = lines({ status: "waiting", retried: true, lastCheck: "cut" });
+  assert.ok(again.includes(earlier));
+  assert.match(again.join("\n"), /waiting for them to open the link again$/m);
+  assert.doesNotMatch(again.join("\n"), /safety number/, "one plain line at most");
+  const warned = lines({ status: "waiting", retried: true, lastCheck: "differed" });
+  assert.equal(
+    warned.indexOf(earlier),
+    warned.indexOf("      The safety number was marked as different.") + 2,
+  );
+  const done = lines({ status: "delivered" });
+  assert.ok(done.includes("  1 of 1 delivered"));
+  assert.doesNotMatch(done.join("\n"), /may have arrived/);
+});
+
 test("a row whose check was cut off says so under it, unless the row says it", async () => {
   const { CHECK_EXPIRED, CHECK_LIMIT } = await import("@fidant/transfer/sender-state");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };

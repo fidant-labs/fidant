@@ -198,6 +198,7 @@ export const transfer: TransferText = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
+    maybeArrived: (count: number) => (count ? `, ${count} kanske framme` : ""),
     keepOpen: "Håll fliken öppen",
     keepOnScreen: "Ha sidan framme",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
@@ -344,6 +345,10 @@ export const transfer: TransferText = {
         `Överföringen via länken till ${name} avbröts. Länken kan öppnas igen för att försöka på nytt.`,
       failed: (name: string) =>
         `Det du skickade kom inte fram oskadat via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
+      unconfirmed: (channel?: string) =>
+        `Det du skickade kan ha kommit fram, så fråga ${channel ? `i ${channel}` : "dem"} innan du skickar igen.`,
+      earlier: (channel?: string) =>
+        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? `i ${channel}` : "dem"} innan du skickar igen.`,
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
       recipientOutdated: (name: string, channel?: string) =>

@@ -18,7 +18,7 @@ import { ARM_MS } from "./check-prompt.ts";
 import { fileType } from "./file-type.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
-import { ansi, checkLines, plain, recipientStatus, render, type What } from "./menu-view.ts";
+import { ansi, noteLines, plain, recipientStatus, render, type What } from "./menu-view.ts";
 import { errorReason, printable } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
 import {
@@ -593,7 +593,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       // A summary that stays in the scrollback: names and outcomes, never links.
       for (const recipient of senderState?.recipients ?? []) {
         stdout.write(
-          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n${checkLines(
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n${noteLines(
             recipient,
             plain,
           )

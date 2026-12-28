@@ -240,6 +240,8 @@ export const transfer = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
+    /** After that count, for the links whose receipt was lost (decision 0244). */
+    maybeArrived: (count: number) => (count ? `, ${count} may have arrived` : ""),
     keepOpen: "Keep the tab open",
     /** The same on a phone, which pauses a page that isn't on the screen, open or not. */
     keepOnScreen: "Keep this page on screen",
@@ -395,6 +397,12 @@ export const transfer = {
         `The transfer through ${linkOf(name, channel)} was interrupted. The link can be opened again to retry.`,
       failed: (name: string, channel?: string) =>
         `What you sent didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
+      /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0244). */
+      unconfirmed: (channel?: string) =>
+        `What you sent may have arrived, so ask ${channel ? `in ${channel}` : "them"} before you send it again.`,
+      /** The same from then on, until one is confirmed. */
+      earlier: (channel?: string) =>
+        `An earlier try may have arrived, so ask ${channel ? `in ${channel}` : "them"} before you send it again.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
       recipientOutdated: (name: string, channel?: string) =>

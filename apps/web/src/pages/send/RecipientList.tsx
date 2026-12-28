@@ -15,6 +15,7 @@
 
 import { maskAddress } from "@fidant/protocol";
 import {
+  arrivalNote,
   CHECK_ATTEMPTS,
   CHECK_DIFFERS,
   CHECK_EXPIRED,
@@ -245,6 +246,7 @@ function RecipientRow({
   const asked = ask !== undefined;
   const passable = passableLink(recipient);
   const checked = checkNote(recipient);
+  const arrival = arrivalNote(recipient);
   const lost = open && unbound;
   // While its email goes out, or its transfer outlives the link, the link's row and buttons hold their space, hidden.
   const placed = passable || !(recipient.locked || asked || lost);
@@ -286,8 +288,8 @@ function RecipientRow({
         : heldNote.current === "over"
           ? t.send.post.over
           : "";
-  // The line on the last check says that the link was open once.
-  const again = checked !== undefined;
+  // Either line says that the link was open once.
+  const again = checked !== undefined || arrival !== undefined;
   const waitingLine = channel
     ? t.send.chat.waiting(channel, again)
     : t.send.status.waiting(name, again);
@@ -426,6 +428,9 @@ function RecipientRow({
           ) : (
             checked && t.send.check.cut
           )}
+        </p>
+        <p class="mt-2 mb-0 text-[0.9rem] wrap-anywhere empty:sr-only" role="status">
+          {arrival && t.send.status[arrival === "now" ? "unconfirmed" : "earlier"](channel)}
         </p>
         <p
           ref={statusRef}

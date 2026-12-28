@@ -21,7 +21,7 @@ import { MAX_ITEMS } from "@fidant/transfer/bundle";
 import { fileProblem } from "@fidant/transfer/frames";
 import type { FileSource } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
-import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
+import { arrivalNote, initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
@@ -798,7 +798,8 @@ export function SendPage({
   }, [cue, added]);
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
-  const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
+  const maybe = sender.recipients.filter(arrivalNote).length;
+  const sendingText = `${t.send.sendingBar(delivered, sender.recipients.length)}${t.send.maybeArrived(maybe)}`;
   const barText = unfinished
     ? `${sendingText}. ${keepOpen(t)}.`
     : `${t.send.allDone}. ${t.send.closeTab}.`;

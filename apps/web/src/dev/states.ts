@@ -535,6 +535,41 @@ export const STATES: readonly DevState[] = [
       },
     ]),
   ),
+  send(2, "May have arrived", () =>
+    sending([{ name: "Anna", steps: [...SENDING, on("end-sent"), on("dropped")] }]),
+  ),
+  send(2, "May have arrived, waiting again", () =>
+    sending([
+      {
+        name: "Anna",
+        steps: [
+          ...SENDING,
+          on("end-sent"),
+          on("dropped"),
+          joined(true, "again"),
+          on("channel-open"),
+          on("dropped"),
+        ],
+      },
+    ]),
+  ),
+  send(2, "May have arrived, then numbers differed", () =>
+    sending([
+      {
+        name: "Anna",
+        check: true,
+        steps: [
+          joined(),
+          on("channel-open"),
+          on("checked"),
+          on("accepted"),
+          on("end-sent"),
+          on("dropped"),
+          ...differs("again"),
+        ],
+      },
+    ]),
+  ),
   send(2, "Numbers differed five times", () =>
     sending([{ name: "Anna", check: true, steps: ["1", "2", "3", "4", "5"].flatMap(differs) }]),
   ),
