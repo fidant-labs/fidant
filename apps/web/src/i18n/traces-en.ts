@@ -190,7 +190,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. On a group request, that the link is a group's, each sender connected to it at once, each sender waiting in line for it and in which order, and, while the page stays open after it stopped collecting, that the link has closed and which late senders the page has told. The sender's public key, which passes through unencrypted before the setup messages.",
+            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. On a group request, that the link is a group's, each sender connected to it at once, each sender waiting in line for it and in which order, and, while the page answers late senders on a link that stopped collecting (at most 2 links per page), that the link has closed and which late senders the page has told. The sender's public key, which passes through unencrypted before the setup messages.",
           ],
           [
             "",

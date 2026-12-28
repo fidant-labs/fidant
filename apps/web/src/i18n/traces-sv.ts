@@ -184,7 +184,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Vid en gruppförfrågan att länken är till en grupp, varje avsändare som är ansluten till den samtidigt, varje avsändare som väntar i kö till den och i vilken ordning och, medan sidan är öppen efter att den slutat samla in, att länken har stängts och vilka sena avsändare sidan har sagt det till. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
+            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Vid en gruppförfrågan att länken är till en grupp, varje avsändare som är ansluten till den samtidigt, varje avsändare som väntar i kö till den och i vilken ordning och, medan sidan svarar sena avsändare på en länk som slutat samla in (högst 2 länkar per sida), att länken har stängts och vilka sena avsändare sidan har sagt det till. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
           ],
           [
             "",
