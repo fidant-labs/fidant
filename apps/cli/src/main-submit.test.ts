@@ -290,6 +290,37 @@ test("fidant request refuses a --max-size over what a group link takes", async (
   assert.equal(result.stdout, "");
 });
 
+test("fidant request hands --max-size in bytes and --stop-after as a number to the run", async () => {
+  // Stands in for the server's floor and for the run itself, in the CLI's own process.
+  const preload = `
+    import { registerHooks } from "node:module";
+    globalThis.fetch = async () => Response.json({ minimum: "0.0.1", current: "0.0.1" });
+    registerHooks({
+      load: (url, context, next) =>
+        url.endsWith("/request-command.ts")
+          ? {
+              format: "module",
+              shortCircuit: true,
+              source: "export const runRequest = async ({ group, maxSize, stopAfter }) => (console.log(JSON.stringify({ group, maxSize, stopAfter })), 0);",
+            }
+          : next(url, context),
+    });`;
+  const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` };
+  for (const [flags, given] of [
+    [
+      ["--group", "--max-size", "300kB", "--stop-after", "8"],
+      { group: true, maxSize: 300_000, stopAfter: 8 },
+    ],
+    [["--group"], { group: true }],
+    [["--max-size", "40MB"], { group: false, maxSize: 40_000_000 }],
+  ] as const) {
+    const signaling = ["--signaling", "wss://127.0.0.1:9/signal"];
+    const result = await run(["request", ...flags, ...UNREACHABLE, ...signaling], undefined, env);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), given);
+  }
+});
+
 test("fidant request takes --stop-after only with --group, and only a whole number from 1 to 100", async () => {
   const alone = await run(["request", "--stop-after", "8", ...UNREACHABLE]);
   assert.equal(alone.code, EXIT.usage);

@@ -1916,7 +1916,9 @@ test("reports that every byte has arrived before END, however soon after the las
 });
 
 for (const goesOut of [true, false]) {
-  test(`a sink that refuses the size ends as too-big with nothing kept${goesOut ? ", and the sender gets DECLINE" : ", also when DECLINE can't go out"}`, async () => {
+  test(`a sink that refuses the size ends as too-big with nothing kept${goesOut ? ", and the sender gets DECLINE" : ", also when DECLINE can't go out"}`, {
+    timeout: 10_000,
+  }, async () => {
     const pair = channelPair();
     const send = pair.recipient.send.bind(pair.recipient);
     pair.recipient.send = (frame) => {

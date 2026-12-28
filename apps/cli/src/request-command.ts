@@ -94,10 +94,7 @@ export async function runRequest(options: {
   prompt?: { keys: CheckPromptOptions["stdin"]; check: boolean; file: boolean };
   /** Collect files from many senders (0128). */
   group?: boolean;
-  /**
-   * --max-size: the most bytes the files of one submission may have together (0136). Never with
-   * `secret`, and with `group` at most MAX_GROUP_FILES_BYTES (0222), as main.ts refuses the rest.
-   */
+  /** --max-size: the most bytes one submission's files may have together (0136). Never with `secret`; with `group` at most MAX_GROUP_FILES_BYTES (0222). */
   maxSize?: number;
   /** --stop-after: the most submissions a group link takes (0222). Only with `group`; MAX_SUBMISSIONS when left out. */
   stopAfter?: number;

@@ -436,8 +436,6 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
             await abortable(saving(lastWrite), writeSignal);
           } catch (error) {
             if (error instanceof ReceiveError && error.reason === "too-big") {
-              part = undefined;
-              await sink.abort().catch(() => {});
               // The refusal is the outcome even if this DECLINE can't go out.
               try {
                 await send(await writer.encrypt(RecipientKind.DECLINE, new Uint8Array()));

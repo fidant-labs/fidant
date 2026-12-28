@@ -446,7 +446,7 @@ function receive(
       return delivered;
     }
     if (end.type === "declined") {
-      // After the accept, only a sender that stalled is declined (0125).
+      // After the accept, only a stalled sender ends as declined (0125); one over maxSize ends as too-big (0222).
       return declined ? end : { type: "failed", reason: "too-slow" };
     }
     if (end.type === "error" && end.problem === "save") {
@@ -689,10 +689,7 @@ function receive(
           return undefined;
         }
         if (!group && offer.size > maxOffer) {
-          // Before the question: nobody is asked about a file that is declined anyway. A group's cap
-          // is checked by the controller, which declines such an offer before this hook runs. A
-          // group's sender declined at its offer stays on the link and offers again, so `open`
-          // refuses its files instead, after which it lets go (0222).
+          // A group's sender declined here would stay on the link and offer again, so `open` refuses its files (0222).
           return { type: "failed", reason: "too-big" };
         }
         const shownKey = await fingerprint;
