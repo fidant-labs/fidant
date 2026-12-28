@@ -56,7 +56,7 @@ export function requestBar(t: TransferText, links: readonly BarLink[]) {
   }
   if (links.length === 1) {
     const page = only.pages.find(({ view }) => view.s === "receiving") ?? only.pages[0];
-    return page && { ...barOf(t, page.view), link: undefined };
+    return page && { ...barOf(t, page.view, page.held), link: undefined };
   }
   const needs = NEEDS.flatMap((need) =>
     links.flatMap((link) => {

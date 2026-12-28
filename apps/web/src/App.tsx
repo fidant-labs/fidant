@@ -1,3 +1,4 @@
+import { parseHandoffFragment } from "@fidant/protocol";
 import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
@@ -497,6 +498,10 @@ function Layout({
     // The Router sees only the path, so a move that keeps it (a fragment, a link to the page shown)
     // makes the new place here; the language rule is in main.tsx.
     const onPop = (event: PopStateEvent) => {
+      // The send page takes it out of the address and stays as it is, focus included.
+      if (parseHandoffFragment(location.hash)) {
+        return;
+      }
       lastTrusted.current = event.isTrusted;
       if (event.isTrusted) {
         // The browser restores the scroll position before the Router swaps the page in, so scroll

@@ -259,6 +259,8 @@ export const transfer: TransferText = {
         "Sidan kan inte läsa filen du valde, så inskickningen stoppades. Filen kan ha ändrats, flyttats eller raderats. Välj den igen och skicka in på nytt.",
       localSafari:
         "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
+      localNewTab:
+        "Sidan behåller det du redan har lagt till, så öppna CLI:ts adress i en ny flik för att skicka den filen.",
     },
     noneAdded: "Ingen av filerna du just valde lades till.",
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
@@ -297,8 +299,8 @@ export const transfer: TransferText = {
       "Vår server ser den här länkens nyckel en gång, för att skriva mejlet. Den sparar eller loggar inte nyckeln, men vår mejltjänst och den som läser mejlet på vägen kan också se nyckeln. Länken, med nyckeln, ligger kvar i mottagarens inkorg: den som kan läsa den inkorgen kan ta emot det du skickar. Vår server skulle också kunna ställa sig mellan er för den här länken. Välj Kontrollnummer och jämför numret med mottagaren, så ser du om servern gör det. Om du skickar länken själv slipper du allt detta.",
     check: {
       hint: "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan något skickas, så att du vet att ingen är emellan.",
-      ask: (name: string, channel?: string) =>
-        `Be ${channel ? `den som öppnade den i ${channel}` : name} läsa upp numret på sin skärm. Stämmer det?`,
+      ask: (name: string, channel?: string, posted = false) =>
+        `Be ${channel ? (posted ? `den som öppnade länken i ${channel}` : "den som länken är till för") : name} läsa upp numret på sin skärm. Stämmer det?`,
       tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med.",
       matches: "Det stämmer",
       differs: "Det skiljer sig",
@@ -340,8 +342,8 @@ export const transfer: TransferText = {
         `Det du skickade kom inte fram oskadat via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
-      recipientOutdated: (name: string, channel?: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
+      recipientOutdated: (name: string, channel?: string, posted = false) =>
+        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade länken${posted ? ` i ${channel}` : ""}` : "mottagaren"} att ladda om den sidan.`,
     },
     straight: {
       status: "Levererat direkt till deras enhet",
@@ -432,6 +434,12 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller allt du tar emot i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
+    notSaved: (files: number) =>
+      files > 1
+        ? `${files} filer är inte sparade än. Ladda ner dem innan du stänger fliken.`
+        : "En fil är inte sparad än. Ladda ner den innan du stänger fliken.",
+    noneLeft: "Inget kvar att ladda ner.",
+    downloaded: "Nedladdad",
     held: "Visas när du har kontrollerat vem som skickade det.",
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
@@ -441,7 +449,8 @@ export const transfer: TransferText = {
       verified:
         "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
       answersTitle: "Här är svaren",
-      answersNotSaved: "Textsvar sparas inte någonstans. Kopiera dem innan du stänger fliken.",
+      answersNotSaved:
+        "Textsvar sparas inte någonstans. Kopiera dem innan du stänger fliken eller börjar om.",
     },
     sent: {
       title: "Du har fått något",
@@ -478,6 +487,7 @@ export const transfer: TransferText = {
     receivingCaption: (keepOpen: string) =>
       `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
+    unsavedTitle: "Mottaget men inte sparat än",
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
@@ -513,6 +523,8 @@ export const transfer: TransferText = {
       offer: "Redo när du är",
       save: "Välj var du vill spara",
       checked: "Kontrollerat och oförändrat",
+      unsaved: (files: number) =>
+        files > 1 ? "Tryck på Ladda ner för varje fil" : "Tryck på Ladda ner för att spara filen",
       stopped: "Inte mottaget",
     },
     notify: {
@@ -522,6 +534,8 @@ export const transfer: TransferText = {
       sentBody: "Något väntar på dig.",
       saveTitle: "Välj var du vill spara",
       saveBody: "Nedladdningen börjar när du har valt.",
+      unsavedBody: (files: number) =>
+        `Öppna fliken för att ladda ner ${files > 1 ? "filerna" : "filen"}.`,
       doneBody: (secrets: number) =>
         secrets > 1
           ? "Öppna fliken för att se dem."
@@ -826,6 +840,8 @@ export const transfer: TransferText = {
     pickSeveral: "Välj ett eller flera.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
+    formChangedUnconfirmed:
+      "Förfrågan ändrades medan sidan visade den. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
       "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som frågade har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
@@ -851,17 +867,19 @@ export const transfer: TransferText = {
       delivered: "Levererat till sidan hos den som bad om det",
       declined: "Den som bad om det avböjde.",
       interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
-      unconfirmed:
-        "Överföringen avbröts. Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen. Om deras sida ansluter igen görs ett nytt försök automatiskt.",
+      unconfirmed: "Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen.",
+      earlier:
+        "Ett tidigare försök kan ha kommit fram, så fråga den som bad om det innan du skickar igen.",
       failed: "Det kom inte fram oskadat.",
       unsendable:
         "Hemligheten skickades inte, eftersom dess längd skulle ha synts på den här anslutningen.",
       requesterOutdated:
         "Sidan hos den som bad om det kör en äldre version av Fidant, så inget skickades. Be dem ladda om den och skicka en ny förfrågningslänk.",
       tooSlow:
-        "Mottagarsidan avbröt innan allt hade kommit fram, troligen för att det tog för lång tid. Inget levererades.",
+        "Mottagarsidan avbröt innan allt hade kommit fram, troligen för att det tog för lång tid.",
       tooSlowOrBig:
-        "Mottagarsidan avbröt innan allt hade kommit fram: det tog för lång tid, eller så är filerna större än vad mottagaren tar emot. Inget levererades.",
+        "Mottagarsidan avbröt innan allt hade kommit fram: det tog för lång tid, eller så är filerna större än vad mottagaren tar emot.",
+      nothingDelivered: "Inget levererades.",
       closed: "Länken har stängts. Den som bad om det tar inte emot fler svar på den.",
       closedUnconfirmed: "Det finns ingen bekräftelse på att ditt kom fram.",
       closedNext: "Be om en ny länk om du fortfarande behöver skicka in.",
@@ -875,7 +893,11 @@ export const transfer: TransferText = {
       },
       usedUp: (times: number) =>
         `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Ladda om den och skicka in på nytt.`,
+      usedUpUnconfirmed: (times: number) =>
+        `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Om det du skickade in inte kom fram, ladda om sidan och skicka in på nytt.`,
       ask: "Det gick inte att ansluta direkt till sidan hos den som bad om det, så inget har levererats än. Vill du tillåta vårt relä?",
+      askAgain:
+        "Det gick inte att ansluta direkt till sidan hos den som bad om det. Vill du tillåta vårt relä?",
       noRelay:
         "Det gick inte att ansluta direkt till sidan hos den som bad om det, och vårt relä är inte tillgängligt just nu. Ett nytt försök görs när deras sida ansluter igen.",
       noConnect:

@@ -44,11 +44,11 @@ type Step = (linkId: string) => SenderAction;
 type Person = { name: string; email?: string; check?: boolean; request?: boolean; steps?: Step[] };
 
 const joined =
-  (turn = true): Step =>
+  (turn = true, attempt = ATTEMPT): Step =>
   (linkId) => ({
     type: "joined",
     linkId,
-    attempt: ATTEMPT,
+    attempt,
     iceServers: [],
     turn,
     allowRelay: turn,
@@ -263,6 +263,22 @@ function arrivedFile(saved?: true): View {
     items: [{ ...file, ...(saved && { saved }) }],
   };
 }
+/** Two files held in memory, where the browser has no folder picker, and with `text` a secret too. */
+function heldFiles(text?: string): View {
+  const file = { label: "", kind: "file" as const, type: "", blob: new Blob([]) };
+  const secret = { label: "", kind: "text" as const, name: "", type: "", size: 0 };
+  return {
+    s: "done",
+    offer: SENT_OFFER,
+    blob: undefined,
+    sha256: SHA256,
+    items: [
+      { ...file, name: FILE_OFFER.name, size: SIZE },
+      { ...file, name: "Signed contract.pdf", size: 180 * 1024 },
+      ...(text ? [{ ...secret, blob: new Blob([text]) }] : []),
+    ],
+  };
+}
 const WAITING = { s: "connecting", waiting: true } as const;
 const submit = (name: string, preview: () => SubmitPreview): DevState => ({
   group: "Submit to a request",
@@ -376,6 +392,7 @@ export const STATES: readonly DevState[] = [
     fileError: { problem: "tooBig", name: "backup.tar", noneAdded: true },
   })),
   send(1, "File from the CLI lost", () => ({ fileError: "localLost" })),
+  send(1, "Another file from the CLI", () => ({ file: FILE, fileError: "localNewTab" })),
   send(2, "File could not be read after links", () => ({
     sender: build([
       { name: "Anna", steps: DELIVERED },
@@ -634,6 +651,11 @@ export const STATES: readonly DevState[] = [
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "relay",
   }),
+  receive("Receive", "Two files to download", { view: heldFiles(), path: "direct" }),
+  receive("Receive", "Two files to download and a secret", {
+    view: heldFiles(SECRET),
+    path: "direct",
+  }),
   receive("Receive", "Save dialog didn't open, or was closed", {
     view: { s: "save", offer: FILE_OFFER },
     path: "direct",
@@ -852,6 +874,18 @@ export const STATES: readonly DevState[] = [
   submit("Submitted, group link closed", () => submittedFile([joined(), on("closed")])),
   submit("Interrupted, may have arrived", () =>
     submittedFile([...SENDING, on("end-sent"), on("dropped")]),
+  ),
+  submit("Connecting again, may have arrived", () =>
+    submittedFile([...SENDING, on("end-sent"), on("dropped"), joined(true, "again")]),
+  ),
+  submit("Couldn't connect again, may have arrived", () =>
+    submittedFile([
+      ...SENDING,
+      on("end-sent"),
+      on("dropped"),
+      joined(true, "again"),
+      on("timeout"),
+    ]),
   ),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
   submit("Server unreachable", () => ({

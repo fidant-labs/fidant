@@ -40,7 +40,10 @@ export type TraceTexts = {
 
 /** A link ID as the log shows it: its 6-character prefix and an ellipsis. */
 const id = (link: string) => `${link}…`;
-/** `channel` is set on a card made for a chat's channel, whose name is a label like `#general (2)`, not a person's. */
+/**
+ * `channel` is set on a card made for a chat's channel, whose name is a label like `#general (2)`, not a person's.
+ * `posted` says that the page posted the link there: only then does a text say where it was opened.
+ */
 const linkOf = (name: string, channel?: string) =>
   channel ? `the link for ${name}` : `${name}'s link`;
 const LinkOf = (name: string, channel?: string) =>
@@ -305,6 +308,9 @@ export const transfer = {
         "This page can't read the file you chose, so your submission was stopped. The file may have been changed, moved or deleted. Choose it again, then submit again.",
       localSafari:
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
+      /** The CLI's address opened in a tab that already has an item or a link. */
+      localNewTab:
+        "This page keeps what you've already added, so open the CLI's address in a new tab to send that file.",
     },
     /** After the error, when the refused pick held several files. */
     noneAdded: "None of the files you just chose were added.",
@@ -344,8 +350,8 @@ export const transfer = {
       "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive what you send. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
     check: {
       hint: "With a safety number, you compare 6 digits with them by phone or in person before anything is sent, so you know nobody is in between.",
-      ask: (name: string, channel?: string) =>
-        `Ask ${channel ? `whoever opened it in ${channel}` : name} to read the number on their screen. Does it match?`,
+      ask: (name: string, channel?: string, posted = false) =>
+        `Ask ${channel ? (posted ? `whoever opened the link in ${channel}` : "the person the link is for") : name} to read the number on their screen. Does it match?`,
       tip: "Do it in a call or face to face, so you can tell who you're talking to.",
       matches: "It matches",
       differs: "It differs",
@@ -376,7 +382,7 @@ export const transfer = {
     status: {
       waiting: (name: string) => `Waiting for ${name}'s link to be opened`,
       connecting: (name: string) => `Connecting through ${name}'s link…`,
-      offered: (name: string) => `${name}'s link has been opened`,
+      offered: (name: string, channel?: string) => `${LinkOf(name, channel)} has been opened`,
       declined: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened, but the recipient declined. The link still works.`,
       receiving: (name: string, channel?: string) => `Sending through ${linkOf(name, channel)}`,
@@ -387,8 +393,8 @@ export const transfer = {
         `What you sent didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
-      recipientOutdated: (name: string, channel?: string) =>
-        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
+      recipientOutdated: (name: string, channel?: string, posted = false) =>
+        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened the link${posted ? ` in ${channel}` : ""}` : "them"} to reload that page.`,
     },
     /** In place of `status.delivered` when all of it is known to have gone directly. The card's title names the link, so only screen readers get `through`. */
     straight: {
@@ -491,6 +497,14 @@ export const transfer = {
     memoryWarning:
       "This browser keeps everything you receive in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
+    /** Above the Download buttons, while this many files are only in the page's memory. */
+    notSaved: (files: number): string =>
+      files > 1
+        ? `${files} files aren't saved yet. Download them before you close this tab.`
+        : "One file isn't saved yet. Download it before you close this tab.",
+    /** In its place once Download was pressed for each: the page can't tell whether the browser saved them. */
+    noneLeft: "Nothing left to download.",
+    downloaded: "Downloaded",
     /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
     held: "Shown once you have checked who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
@@ -503,7 +517,8 @@ export const transfer = {
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
       /** When every answer is a text or a choice. */
       answersTitle: "Here are the answers",
-      answersNotSaved: "Text answers aren't saved anywhere. Copy them before you close this tab.",
+      answersNotSaved:
+        "Text answers aren't saved anywhere. Copy them before you close this tab or start over.",
     },
     /**
      * A file or a secret sent as a bundle (decision 0111): the offer says which only after
@@ -547,6 +562,8 @@ export const transfer = {
     receivingCaption: (keepOpen: string) =>
       `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",
+    /** In place of doneTitle, until each file held in the page's memory is downloaded. */
+    unsavedTitle: "Received but not saved yet",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
     onceNotice: "This link works once, and only while the sender stays connected.",
@@ -584,6 +601,8 @@ export const transfer = {
       offer: "Ready when you are",
       save: "Choose where to save",
       checked: "Checked, exactly as sent",
+      unsaved: (files: number): string =>
+        files > 1 ? "Press Download for each file" : "Press Download to save the file",
       stopped: "Not received",
     },
     // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
@@ -594,6 +613,8 @@ export const transfer = {
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
       saveBody: "The download starts once you have.",
+      unsavedBody: (files: number): string =>
+        `Open the tab to download the ${files > 1 ? "files" : "file"}.`,
       doneBody: (secrets: number): string =>
         secrets > 1
           ? "Open the tab to see them."
@@ -918,6 +939,9 @@ export const transfer = {
     pickSeveral: "Pick one or more.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
+    /** The same when an earlier try may have arrived. */
+    formChangedUnconfirmed:
+      "The request changed while this page showed it. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */
     groupNote:
       "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files, or less if the person who asked set a lower limit. Several people can submit at once. If many do, yours goes through when one of them is done.",
@@ -947,18 +971,24 @@ export const transfer = {
       declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",
+      /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0223). */
       unconfirmed:
-        "The transfer was interrupted. It may have arrived, so ask the person who asked for it before you send it again. If their page connects again, it is tried again by itself.",
+        "It may have arrived, so ask the person who asked for it before you send it again.",
+      /** The same from then on, until one is confirmed. */
+      earlier:
+        "An earlier try may have arrived, so ask the person who asked for it before you send it again.",
       failed: "It didn't arrive intact.",
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
       /** The requester's side stopped the submission after accepting it, which doesn't say why (decisions 0125 and 0222). */
       tooSlow:
-        "The requester's side stopped this before all of it had arrived, most likely because it took too long. Nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived, most likely because it took too long.",
       /** The same for a submission that holds a file, which can also be too large. */
       tooSlowOrBig:
-        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take. Nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take.",
+      /** After either, unless an earlier try may have arrived. */
+      nothingDelivered: "Nothing was delivered.",
       /** The requester's page proved that its group link takes no more (decision 0227). */
       closed: "This link has closed. The person who asked takes no more submissions on it.",
       /** After `closed`, once something was submitted. */
@@ -977,7 +1007,12 @@ export const transfer = {
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>
         `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
+      /** The same when an earlier try may have arrived. */
+      usedUpUnconfirmed: (times: number) =>
+        `The connection to the requester's page ended ${times} times, so this page won't connect again. If your submission didn't arrive, reload the page, then submit again.`,
       ask: "Couldn't connect directly to the requester's page, so nothing has been delivered yet. Allow our relay?",
+      /** The same when an earlier try may have arrived. */
+      askAgain: "Couldn't connect directly to the requester's page. Allow our relay?",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",
       noConnect:

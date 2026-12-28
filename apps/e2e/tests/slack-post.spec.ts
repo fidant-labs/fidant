@@ -37,6 +37,13 @@ const WORDS = {
     create: "Create a link for #general",
     unposted: "Not posted yet",
     waiting: "Waiting for someone in #general to open it",
+    opened: "Opened in #general",
+    linkOpened: (label: string) => `The link for ${label} has been opened`,
+    askThere:
+      "Ask whoever opened the link in #general to read the number on their screen. Does it match?",
+    ask: "Ask the person the link is for to read the number on their screen. Does it match?",
+    numberFor: (label: string) => `Safety number for ${label}`,
+    later: "Not now",
     lead: "shared something through Fidant:",
     post: `Post in ${WHERE}`,
     postFor: (name: string) => `Post in ${WHERE}, link for ${name}`,
@@ -61,6 +68,12 @@ const WORDS = {
     create: "Skapa en länk till #general",
     unposted: "Inte postad än",
     waiting: "Väntar på att någon i #general öppnar den",
+    opened: "Öppnad i #general",
+    linkOpened: (label: string) => `Länken till ${label} har öppnats`,
+    askThere: "Be den som öppnade länken i #general läsa upp numret på sin skärm. Stämmer det?",
+    ask: "Be den som länken är till för läsa upp numret på sin skärm. Stämmer det?",
+    numberFor: (label: string) => `Kontrollnummer för ${label}`,
+    later: "Inte nu",
     lead: "delade något via Fidant:",
     post: `Posta i ${WHERE}`,
     postFor: (name: string) => `Posta i ${WHERE}, länken till ${name}`,
@@ -474,6 +487,43 @@ test("en: a post Slack refuses says so on the card, and copying the link stays t
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(`${words.line}\n${link}`);
 });
+
+for (const lang of ["en", "sv"] as const) {
+  test(`${lang}: a card and its number say a link was opened in #general only if it was posted there`, async ({
+    actor,
+    leaks,
+    canary,
+  }) => {
+    const words = WORDS[lang];
+    const address = `${words.path}${sendHash("secret", marker(leaks))}`;
+    const { page, posts } = await openSender(actor, lang, address, { status: 404 });
+    await fillAndContinue(page, lang, "secret", leaks, canary);
+    const [unposted, refused, posted] = ["#general", "#general (2)", "#general (3)"] as const;
+    const links = [
+      await create(page, lang, leaks, unposted, false),
+      await create(page, lang, leaks, refused, true),
+      await create(page, lang, leaks, posted, true),
+    ];
+    await page.getByRole("button", { name: words.postFor(refused), exact: true }).click();
+    await expect(card(page, refused).getByText(words.failed, { exact: true })).toBeVisible();
+    // Slack takes the next post.
+    const taken = await stubSlack(page, 200);
+    await post(page, lang, posted);
+    expect([posts.length, taken.length]).toEqual([1, 1]);
+
+    for (const [i, label] of [unposted, refused, posted].entries()) {
+      const there = label === posted;
+      const { page: recipient } = await actor(`recipient-${i}`);
+      await recipient.goto(links[i] ?? "");
+      const dialog = page.getByRole("dialog", { name: words.numberFor(label) });
+      await expect(dialog).toContainText(there ? words.askThere : words.ask);
+      await dialog.getByRole("button", { name: words.later }).click();
+      await expect(card(page, label).locator("[data-status]")).toHaveText(
+        there ? words.opened : words.linkOpened(label),
+      );
+    }
+  });
+}
 
 test("en: a cleared send takes the channel and its posts with it", async ({
   actor,
