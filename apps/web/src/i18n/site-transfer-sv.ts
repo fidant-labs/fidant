@@ -831,6 +831,8 @@ export const transfer: TransferText = {
     pickSeveral: "Välj ett eller flera.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
+    formChangedUnconfirmed:
+      "Förfrågan ändrades medan sidan visade den. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
       "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som frågade har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
@@ -856,17 +858,19 @@ export const transfer: TransferText = {
       delivered: "Levererat till sidan hos den som bad om det",
       declined: "Den som bad om det avböjde.",
       interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
-      unconfirmed:
-        "Överföringen avbröts. Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen. Om deras sida ansluter igen görs ett nytt försök automatiskt.",
+      unconfirmed: "Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen.",
+      earlier:
+        "Ett tidigare försök kan ha kommit fram, så fråga den som bad om det innan du skickar igen.",
       failed: "Det kom inte fram oskadat.",
       unsendable:
         "Hemligheten skickades inte, eftersom dess längd skulle ha synts på den här anslutningen.",
       requesterOutdated:
         "Sidan hos den som bad om det kör en äldre version av Fidant, så inget skickades. Be dem ladda om den och skicka en ny förfrågningslänk.",
       tooSlow:
-        "Mottagarsidan avbröt innan allt hade kommit fram, troligen för att det tog för lång tid. Inget levererades.",
+        "Mottagarsidan avbröt innan allt hade kommit fram, troligen för att det tog för lång tid.",
       tooSlowOrBig:
-        "Mottagarsidan avbröt innan allt hade kommit fram: det tog för lång tid, eller så är filerna större än vad mottagaren tar emot. Inget levererades.",
+        "Mottagarsidan avbröt innan allt hade kommit fram: det tog för lång tid, eller så är filerna större än vad mottagaren tar emot.",
+      nothingDelivered: "Inget levererades.",
       closed: "Länken har stängts. Den som bad om det tar inte emot fler svar på den.",
       closedUnconfirmed: "Det finns ingen bekräftelse på att ditt kom fram.",
       closedNext: "Be om en ny länk om du fortfarande behöver skicka in.",
@@ -880,7 +884,11 @@ export const transfer: TransferText = {
       },
       usedUp: (times: number) =>
         `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Ladda om den och skicka in på nytt.`,
+      usedUpUnconfirmed: (times: number) =>
+        `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Om det du skickade in inte kom fram, ladda om sidan och skicka in på nytt.`,
       ask: "Det gick inte att ansluta direkt till sidan hos den som bad om det, så inget har levererats än. Vill du tillåta vårt relä?",
+      askAgain:
+        "Det gick inte att ansluta direkt till sidan hos den som bad om det. Vill du tillåta vårt relä?",
       noRelay:
         "Det gick inte att ansluta direkt till sidan hos den som bad om det, och vårt relä är inte tillgängligt just nu. Ett nytt försök görs när deras sida ansluter igen.",
       noConnect:

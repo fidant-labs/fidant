@@ -895,6 +895,18 @@ export const STATES: readonly DevState[] = [
   submit("Interrupted, may have arrived", () =>
     submittedFile([...SENDING, on("end-sent"), on("dropped")]),
   ),
+  submit("Connecting again, may have arrived", () =>
+    submittedFile([...SENDING, on("end-sent"), on("dropped"), joined(true, "again")]),
+  ),
+  submit("Couldn't connect again, may have arrived", () =>
+    submittedFile([
+      ...SENDING,
+      on("end-sent"),
+      on("dropped"),
+      joined(true, "again"),
+      on("timeout"),
+    ]),
+  ),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
   submit("Server unreachable", () => ({
     form: [{ kind: "file", label: "Signed contract" }],
