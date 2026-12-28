@@ -2730,6 +2730,34 @@ for (const [what, items] of [
   }
 }
 
+for (const showSecret of [false, true]) {
+  test(`a mixed form whose picks were ${showSecret ? "held" : "saved"} and checked before a drop continues after it`, async () => {
+    const h = await start(undefined, { fields: MIXED, showSecret });
+    const first = await pair(h);
+    const { channels } = send(first, mixed());
+    const sendFrame = channels.sender.send;
+    let frames = 0;
+    // INIT, META and the only CHUNK get through, but not END.
+    channels.sender.send = (data: Uint8Array) => {
+      if (++frames <= 3) {
+        sendFrame(data);
+      }
+    };
+    await until(() => frames > 3 && said(h, "offer"), "every item");
+    // The last write ends.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    channels.sender.close();
+    await rejoins(h, 1);
+    const { count } = sendRest(await pair(h, { target: first.target }), mixed());
+    const end = await h.receiver.done;
+    assert.equal(count.frames, 3, "INIT, META and END");
+    assert.ok(end.type === "saved" && "paths" in end);
+    assert.equal(end.paths.length, showSecret ? 1 : 4);
+    assert.equal("secrets" in end ? end.secrets.length : 0, showSecret ? 3 : 0);
+    assert.equal((await readdir(dir)).length, showSecret ? 1 : 4);
+  });
+}
+
 test("a mixed form's checksum that doesn't match removes the files, a checked pick's too", async () => {
   const h = await start(undefined, { fields: MIXED });
   send(await pair(h), mixed(), new Uint8Array(32));
