@@ -398,7 +398,8 @@ export type ReceiverEnd =
   | {
       type: "failed";
       /**
-       * `too-big`: the sender offered more than the recipient takes, so the offer was declined.
+       * `too-big`: the sender offered more than the recipient takes, so it got DECLINE, at the offer
+       * or once the manifest showed the size (decision 0222).
        * `too-slow`: a group's paired sender sent no offer in time (decision 0125).
        */
       reason:
@@ -1086,10 +1087,14 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return;
       }
-      // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
-      // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold,
-      // and with "continue" neither once the socket dropped for good.
-      const letsGo = end.type === "received" || end.type === "declined";
+      // A delivered sender and one that got DECLINE after ACCEPT let go of the link; on a group, only
+      // a cut for stalling ends as "declined", and one for its size as "too-big" (0222). While
+      // `waiting`, no socket holds the pairing, so nothing to hold, and with "continue" neither once
+      // the socket dropped for good.
+      const letsGo =
+        end.type === "received" ||
+        end.type === "declined" ||
+        (end.type === "failed" && end.reason === "too-big" && attempt.receiving);
       const held = !waiting && !(carries && signalingClosed);
       release(attempt, linger, group !== undefined && letsGo && !attempt.hostGone && held);
       stopSeeking();
@@ -1618,6 +1623,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else if (reason === "checksum") {
             // RECEIPT went out for a mismatch: linger so it reaches the sender.
             settle({ type: "failed", reason: "checksum" }, linger);
+          } else if (reason === "too-big") {
+            // DECLINE went out after the accept: linger as for the RECEIPT above.
+            settle({ type: "failed", reason: "too-big" }, linger);
           } else if (reason === "mismatch") {
             // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
             if (current() && oneToOne) {

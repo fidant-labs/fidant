@@ -16,6 +16,7 @@ import {
 import {
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  LINK_CLOSED,
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
@@ -125,6 +126,7 @@ test("outcomeOf maps each ending, and nothing while the transfer can change", ()
   assert.equal(outcomeOf(as("failed", SENDER_OUTDATED)), "outdated");
   assert.equal(outcomeOf(as("failed", RECIPIENT_OUTDATED)), "peer-outdated");
   assert.equal(outcomeOf(as("failed", TOO_SLOW)), "too-slow");
+  assert.equal(outcomeOf(as("failed", LINK_CLOSED)), "closed");
   assert.equal(outcomeOf({ ...as("failed", CHECK_LIMIT), jobKey: "key" }), "used-up");
   assert.equal(outcomeOf(as("failed", CHECK_LIMIT)), "failed");
   assert.equal(outcomeOf(as("failed", "some other error")), "failed");

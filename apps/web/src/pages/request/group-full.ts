@@ -61,3 +61,19 @@ export function groupPages(
       ? [...paired, parkedKey]
       : [...paired];
 }
+
+/**
+ * Links that may wait at once. The server parks at most LIMITS.parkedPerAddress waiting joins per
+ * client address (apps/server/src/signaling.ts), shared by every tab on it; a link past them
+ * still works, but retries every few seconds (decision 0112).
+ */
+export const MAX_REQUEST_LINKS = 8;
+
+/** The most closed group links whose cards tell late senders so, since the server's places for waiting joins are shared by everyone on the client address (decision 0227). */
+export const MAX_ANSWERING = 2;
+
+/** Which of the `closed` group links, oldest first, answer late senders: the newest, in the places the tab's `open` links leave. */
+export function answering(closed: readonly number[], open: number): number[] {
+  const count = Math.max(0, Math.min(MAX_ANSWERING, MAX_REQUEST_LINKS - open));
+  return closed.slice(Math.max(0, closed.length - count));
+}
