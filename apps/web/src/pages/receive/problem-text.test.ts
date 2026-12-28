@@ -18,6 +18,8 @@ test("an offline device explains only the problems that a network can cause", ()
       "offline",
       "offlineReceiving",
       "server",
+      "unconfirmed",
+      "unconfirmedReceiving",
     ]);
   }
 });

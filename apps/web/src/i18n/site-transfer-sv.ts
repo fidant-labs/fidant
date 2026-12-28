@@ -175,6 +175,7 @@ const senderLost = "Anslutningen till avsändaren bröts";
 const unconfirmed = (continues = "") => ({
   title: "Kontrollnumret bekräftades inte",
   body: `Anslutningen avslutades innan båda hade bekräftat det, vilket måste ske inom 5 minuter. Försök igen för att jämföra ett nytt nummer.${continues} Om länken inte längre fungerar kan du be avsändaren om en ny.`,
+  offline: `Kontrollnumret bekräftades inte. Anslut till internet och försök sedan igen för att jämföra ett nytt nummer.${continues}`,
 });
 const requestEnds =
   "Om du stänger eller laddar om fliken upphör förfrågan. I bakgrunden kan webbläsaren pausa fliken tills du kommer tillbaka, och ibland laddas den om.";

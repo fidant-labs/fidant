@@ -216,6 +216,7 @@ const senderLost = "The connection to the sender was lost";
 const unconfirmed = (continues = "") => ({
   title: "The safety number wasn't confirmed",
   body: `The connection ended before both of you had confirmed it, which has to happen within 5 minutes. Try again to compare a new number.${continues} If the link no longer works, ask the sender for a new one.`,
+  offline: `The safety number wasn't confirmed. Connect to the internet, then try again to compare a new number.${continues}`,
 });
 /** What ends a request, or only pauses it. */
 const requestEnds =
