@@ -187,18 +187,40 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   assert.ok(!err.includes("\x1b") && !err.includes(BIDI), "no escape or bidi control");
 });
 
-test("a transfer's quarantine warning doesn't count the files, which a secret may be one of", () => {
-  const lines: string[] = [];
-  reporter((line) => lines.push(line), { thing: "transfer" })({
-    type: "offer",
-    files: [{ name: "a.txt", size: 10 }],
-    size: 10,
-    from: "",
-    unmarked: true,
-  });
-  assert.deepEqual(lines.slice(-1), [
-    "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it.",
-  ]);
+test("a transfer's or an answer's quarantine warning doesn't count the files, which a text may be one of", () => {
+  for (const thing of ["transfer", "answer"] as const) {
+    const lines: string[] = [];
+    reporter((line) => lines.push(line), { thing })({
+      type: "offer",
+      files: [{ name: "a.txt", size: 10 }],
+      size: 10,
+      from: "",
+      unmarked: true,
+    });
+    assert.deepEqual(lines.slice(-1), [
+      "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it.",
+    ]);
+  }
+});
+
+test("a form with a text says that nobody submitted an answer, and without a file what one can hold", {
+  timeout: 10_000,
+}, async (t) => {
+  const answer: Answer = { folder: "/tmp/in", fields: [{ ...TEXT }] };
+  const large = harness(5000, true, undefined, undefined, answer);
+  await large.ready();
+  large.finish({ type: "failed", reason: "too-big" });
+  assert.equal(await large.code, EXIT.failed);
+  assert.equal(
+    large.err(),
+    "The sender offered more than an answer can hold, so the CLI declined it.\n",
+  );
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const late = harness(5000, true, undefined, undefined, answer);
+  await late.ready();
+  t.mock.timers.tick(5000);
+  assert.equal(await late.code, EXIT.timeout);
+  assert.equal(late.err(), "Nobody submitted an answer in time.\n");
 });
 
 test("a file that macOS's quarantine mark couldn't be set on is said once", async () => {

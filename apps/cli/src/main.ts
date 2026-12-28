@@ -29,8 +29,9 @@
 //   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
 //   is given (0132). With --group it collects files from many senders on the one link (0128), and
 //   each --file adds a labelled file to what the link asks for (0134). With --secret it asks for a
-//   secret text, and shows it when stdout is a terminal and no folder is named (0143). --from
-//   gives the requester's name, which the sender sees (0145).
+//   secret text, and shows it when stdout is a terminal and no folder is named (0143). --text,
+//   --choice and --multi-choice add labelled texts and picks, shown or saved the same way (0232).
+//   --from gives the requester's name, which the sender sees (0145).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
@@ -278,7 +279,10 @@ matched. With --secret it asks for a secret text instead.
 To ask for up to ${MAX_FIELDS} things in one form, give a label for each with the
 first four options, in the order the sender should see them. All of them
 are kept or none. Each prints as label<TAB>path. In a terminal, with no
-folder named, texts and picks are shown instead of saved.
+folder named, texts and picks are shown instead of saved. For example:
+  fidant request --file "Menu receipt" --text "Allergies" --choice "Size
+  Small
+  Large" inbox
 
 Options:
   --file <label>       Ask for a file under this label, which the sender sees:
@@ -298,7 +302,9 @@ Options:
                        terminal. Not with --group
   --group              Collect from many senders on the one link, up to 32 MiB
                        of files each time, until --wait runs out, the link is
-                       full or you stop it. Never asks before it saves
+                       full or you stop it. Never asks before it saves.
+                       When texts and picks matter, name a folder: one that
+                       is only shown can be pushed out of the terminal
   --stop-after <n>     With --group, close the link after this many
                        submissions, from 1 to ${MAX_SUBMISSIONS} (default ${MAX_SUBMISSIONS}, or the
                        template's number)
@@ -573,9 +579,6 @@ async function requestCommand(): Promise<never> {
       `--template can't be used with --${values.secret ? "secret" : flags[0]?.name}: the template says what to ask for.`,
     );
   }
-  if (positionals.length > 1) {
-    usageError(`name one folder.\n\n${shortUsage("request")}`);
-  }
   // No message shows a label or an option (0134 point 2, 0232 point 9).
   const read = values.template === undefined ? undefined : readTemplateLink(values.template);
   if (read && "problem" in read) {
@@ -591,6 +594,11 @@ async function requestCommand(): Promise<never> {
   const form = template ?? fieldsFrom(flags);
   if ("problem" in form) {
     usageError(form.problem);
+  }
+  // The rest of a label without quotes stands where the folder goes.
+  const quote = flags.length > 0 ? " Put each label in quotes." : "";
+  if (positionals.length > 1) {
+    usageError(`name one folder.${quote}\n\n${shortUsage("request")}`);
   }
   const fields = template || flags.length > 0 ? form.fields : undefined;
   const asksFile = !values.secret && (fields?.some((field) => field.kind === "file") ?? true);
@@ -637,13 +645,22 @@ async function requestCommand(): Promise<never> {
   // of a label without quotes.
   const secret = values.secret !== undefined;
   const shows = asksText && positionals.length === 0 && isatty(1);
-  const unnamed = secret
-    ? `a folder given with --secret can't be used; ${UNNAMED}.`
-    : "the folder you gave can't be used; it isn't named in case it is part of a label.";
+  const named = positionals.length > 0;
   const folder =
     asksFile || !shows
-      ? await writableFolder(positionals[0] ?? ".", (problem) =>
-          usageError(asksText && positionals.length > 0 ? unnamed : problem),
+      ? await writableFolder(
+          positionals[0] ?? ".",
+          (why) =>
+            usageError(
+              !named
+                ? why
+                : secret
+                  ? `a folder given with --secret can't be used; ${UNNAMED}.`
+                  : quote
+                    ? `${why.replace(/\.?$/, ".")}${asksText ? " It isn't named in case it is part of a label." : ""}${quote}`
+                    : why,
+            ),
+          named && asksText ? "the place you named" : undefined,
         )
       : undefined;
   const check = values.check ?? false;
@@ -700,7 +717,7 @@ const UNNAMED = "it isn't named in case it is the secret";
 const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
 
 // The same beside a field of a request's form, whose label or option without quotes reads so too (0232).
-const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put a template link, each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
+const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put a template link, each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day". fidant request --help lists the options.`;
 
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
@@ -731,7 +748,10 @@ function parse() {
     if (flags.some((arg) => arg === "--pick" || arg.startsWith("--pick="))) {
       return usageError(PICK_PARSE_ERROR);
     }
-    if (flags.some((arg) => /^--(?:text|choice|multi-choice|template)(?:=|$)/.test(arg))) {
+    if (
+      command === "request" &&
+      flags.some((arg) => /^--(?:text|choice|multi-choice|template)(?:=|$)/.test(arg))
+    ) {
       return usageError(FORM_PARSE_ERROR);
     }
     return usageError(`${(error as Error).message}\n\n${shortUsage(command)}`);
