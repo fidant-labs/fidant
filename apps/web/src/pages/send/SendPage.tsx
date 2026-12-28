@@ -799,10 +799,8 @@ export function SendPage({
   }, [cue, added]);
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
-  // Without the links that may have arrived (countText): each card says that aloud at the same moment.
-  const barText = unfinished
-    ? `${t.send.sendingBar(delivered, sender.recipients.length)}. ${keepOpen(t)}.`
-    : `${t.send.allDone}. ${t.send.closeTab}.`;
+  const barText = (count: string) =>
+    unfinished ? `${count}. ${keepOpen(t)}.` : `${t.send.allDone}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
   const about = (secrets.length === 0 && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
@@ -1018,7 +1016,9 @@ export function SendPage({
             off={!file || full}
             problem={recipientHint}
           />
-          {(unfinished || allDone) && <SmallWindowStatus>{barText}</SmallWindowStatus>}
+          {(unfinished || allDone) && (
+            <SmallWindowStatus>{barText(countText(t, sender.recipients))}</SmallWindowStatus>
+          )}
           <RecipientList
             recipients={sender.recipients}
             logs={logs}
@@ -1057,7 +1057,8 @@ export function SendPage({
         {cue?.kind === "cleared" && t.send.cleared}
       </p>
       <p class="sr-only" role="status">
-        {(unfinished || allDone) && barText}
+        {/* Without the links that may have arrived (countText): each card says that aloud at the same moment. */}
+        {(unfinished || allDone) && barText(t.send.sendingBar(delivered, sender.recipients.length))}
       </p>
       <p class="sr-only" role="status">
         {post && !forChat && t.send.chat.closed}

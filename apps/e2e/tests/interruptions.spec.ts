@@ -1200,7 +1200,7 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await recipient.getByRole("button", { name: "Stop", exact: true }).click();
   await problem(
     "You stopped the download",
-    "Nothing was saved. The sender's page may not show that, so let them know.",
+    "Nothing was saved. The sender may not see that, so let them know.",
   );
   expect(await saved()).toEqual(["pick", "pick"]);
   // Retrying before the sender sees the drop would find the link still busy.
