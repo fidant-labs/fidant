@@ -100,6 +100,11 @@ test("the first link in the list with the same need is named, with what it needs
     [link(2, [{ s: "save", offer }]), "Choose where to save", "Välj var du vill spara"],
     [link(2, [failed]), "Not received", "Inte mottaget"],
     [link(2, [{ s: "refused", problem: "senderLeft" }]), "Not received", "Inte mottaget"],
+    [
+      link(2, [{ s: "refused", problem: "busy" }]),
+      "The link can't be used",
+      "Länken går inte att använda",
+    ],
   ];
   for (const [needs, english, swedish] of cases) {
     const links: BarLink[] = [link(1, [waiting]), needs, link(3, [failed])];

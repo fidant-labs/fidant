@@ -8,7 +8,7 @@ const says = (s: "refused" | "failed", problem: ProblemKey) =>
   [en, sv].map((t) => barOf(t, { s, problem }).main);
 
 test("the bar doesn't claim that nothing was received when the link itself can't be used", () => {
-  const link = ["The link can't be used now", "Länken går inte att använda nu"];
+  const link = ["The link can't be used", "Länken går inte att använda"];
   assert.deepEqual(says("refused", "used"), link);
   assert.deepEqual(says("refused", "busy"), link);
   assert.deepEqual(says("refused", "unbound"), link);

@@ -521,7 +521,7 @@ export const transfer: TransferText = {
       save: "Välj var du vill spara",
       checked: "Kontrollerat och oförändrat",
       stopped: "Inte mottaget",
-      link: "Länken går inte att använda nu",
+      link: "Länken går inte att använda",
     },
     notify: {
       checkTitle: "Kontrollnumret är klart",

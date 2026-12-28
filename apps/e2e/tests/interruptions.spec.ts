@@ -483,7 +483,7 @@ test("a recipient removed mid-download hears that the link may have ended, and T
   await expect(
     recipient.getByText("Either it has ended, or the sender isn't connected right now."),
   ).toBeVisible();
-  await expect(recipient.getByText("The link can't be used now")).toBeVisible();
+  await expect(recipient.getByText("The link can't be used")).toBeVisible();
 });
 
 test("a recipient whose own network is down reads that, and goes on once it is back", async ({

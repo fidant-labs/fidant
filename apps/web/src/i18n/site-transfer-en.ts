@@ -594,7 +594,7 @@ export const transfer = {
       checked: "Checked, exactly as sent",
       stopped: "Not received",
       /** For a link that is used, busy or not active: whoever received what was sent can read it too. */
-      link: "The link can't be used now",
+      link: "The link can't be used",
     },
     // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
     notify: {
