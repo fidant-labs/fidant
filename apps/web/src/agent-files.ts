@@ -153,8 +153,9 @@ Encode the JSON as JavaScript's encodeURIComponent does. By hand, at least:
 - " becomes %22
 - # becomes %23
 - & becomes %26
+- ! becomes %21, ' becomes %27, ( becomes %28, ) becomes %29 and * becomes %2A: the page reads them unencoded too, but a shell can change them when someone pastes the link into a command
 
-Letters, digits and - _ . ! ~ * ' ( ) may stay. Encode { } [ ] : , as %7B %7D %5B %5D %3A %2C so chat apps and editors keep the whole link clickable. Non-ASCII text, such as å or é, is encoded as its UTF-8 bytes (é is %C3%A9); a browser also accepts it unencoded.
+Letters, digits and - _ . ~ may stay. Encode { } [ ] : , as %7B %7D %5B %5D %3A %2C so chat apps and editors keep the whole link clickable. Non-ASCII text, such as å or é, is encoded as its UTF-8 bytes (é is %C3%A9); a browser also accepts it unencoded.
 
 ## Example
 
