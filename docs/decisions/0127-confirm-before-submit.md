@@ -1,7 +1,7 @@
 # 0127: The submitter can confirm the safety number before the file goes
 
-- Status: Accepted
-- Date: 2026-12-28
+- Status: Proposed
+- Date: 2026-12-09
 - Linear: FID-806
 - Features: request, cli
 
