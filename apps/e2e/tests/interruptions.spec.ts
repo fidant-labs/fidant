@@ -331,7 +331,9 @@ test("a link opened while the sender's page is paused works on Try again once th
   const tryAgain = recipient.getByRole("button", { name: "Try again" });
   await expect(inactive).toBeVisible();
   await expect(
-    recipient.getByText("Ask the sender to go back to Fidant, then try again."),
+    recipient.getByText(
+      "Ask the sender if the link still works. If it does, they may need to go back to Fidant before you try again",
+    ),
   ).toBeVisible();
   const refusals = async () =>
     (await messages(observed, "recipient", "refused", "frame-received")).length;
@@ -772,7 +774,9 @@ for (const dialog of [false, true]) {
 
     await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
     await expect(
-      recipient.getByText("Try again. The download continues where it stopped if it can."),
+      recipient.getByText(
+        "Try again. If the link still works, the download can continue where it stopped.",
+      ),
     ).toBeVisible();
     // Retrying before the sender sees the drop would find the link still busy.
     await expect(
@@ -904,7 +908,9 @@ test("a Try again refused as busy keeps the part, and the next one sends only th
   await expect.poll(() => sent(recipient, CREDIT), { timeout: 30_000 }).toBe(2);
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(
-    recipient.getByText("Try again. The download continues where it stopped if it can."),
+    recipient.getByText(
+      "Try again. If the link still works, the download can continue where it stopped.",
+    ),
   ).toBeVisible();
 
   await tryAgain.click();
