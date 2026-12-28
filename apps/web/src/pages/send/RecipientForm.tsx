@@ -58,7 +58,7 @@ export function RecipientForm({
         <LinkKindToggle
           name="kind"
           value={fields.linkKind}
-          hintId="check-hint"
+          hintId={fields.linkKind === "check" ? "check-hint" : undefined}
           disabled={off}
           class="basis-full"
           onChange={(linkKind) => onChange({ linkKind })}

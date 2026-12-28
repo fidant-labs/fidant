@@ -108,7 +108,7 @@ export function LinkForm({
         <LinkKindToggle
           name={`${id}-verify`}
           value={fields.verify}
-          hintId={`${id}-number-hint`}
+          hintId={fields.verify === "check" ? `${id}-number-hint` : undefined}
           disabled={full}
           class="mt-6"
           onChange={(verify) => onChange({ verify })}
