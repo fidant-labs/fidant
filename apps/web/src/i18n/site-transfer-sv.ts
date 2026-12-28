@@ -618,7 +618,7 @@ export const transfer: TransferText = {
       },
       stopped: {
         title: "Du avbröt nedladdningen",
-        body: "Inget sparades, och avsändaren ser att det inte kom fram.",
+        body: "Inget sparades. Det kanske inte syns på avsändarens sida, så berätta det för dem.",
       },
       connect: {
         title: "Det gick inte att ansluta till avsändarens enhet",

@@ -48,7 +48,7 @@ Option C, on the send page and in the CLI's menu.
 ## Consequences
 
 - The sender knows to ask before sending again, also after coming back to the screen later.
-- The line can be about a delivery that never arrived whole: only the recipient can say.
+- The line can be about a delivery that never arrived whole: only the recipient can say. That is common for a small file, which the page hands to the browser at once: any drop after the recipient accepts it then counts as lost at the end, also when the recipient presses Stop or their disk is full. So the recipient's page no longer says after Stop that the sender sees it, and asks them to let the sender know.
 - Whoever has the link can bring about the line by taking everything and sending no receipt. That was so on the submit page before, and it claims no more than "may".
 - Someone who took everything and then ends a later check early can replace the line about that check with this one. The sender confirmed a number before anything was sent, and the activity log has both.
 - After Remove, or once the page is closed, nothing says it any more.

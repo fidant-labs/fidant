@@ -697,7 +697,7 @@ export const transfer = {
       },
       stopped: {
         title: "You stopped the download",
-        body: "Nothing was saved, and the sender sees that it didn't arrive.",
+        body: "Nothing was saved. The sender's page may not show that, so let them know.",
       },
       connect: {
         title: "Couldn't connect to the sender's device",

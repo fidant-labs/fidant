@@ -717,7 +717,7 @@ for (const dialog of [false, true]) {
     // Retrying before the sender sees the drop would find the link still busy.
     await expect(
       card.getByText(
-        `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
+        `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
       ),
     ).toBeVisible();
     await set(sender, { stalled: false });
@@ -782,7 +782,9 @@ test("a file that is whole when the connection drops is kept, and the page says 
 
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(
-    recipientRow(sender, name).getByText(`The transfer through ${name}'s link was interrupted.`),
+    recipientRow(sender, name).getByText(
+      `The transfer through ${name}'s link was interrupted at the end.`,
+    ),
   ).toBeVisible();
   await recipient.evaluate(() => (globalThis as { finish?: () => void }).finish?.());
 
@@ -908,7 +910,7 @@ test("a Try again refused as busy keeps the part, and the next one sends only th
 
   await expect(
     recipientRow(sender, name).getByText(
-      `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
+      `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
     ),
   ).toBeVisible();
   await set(sender, { stalled: false });
@@ -1122,7 +1124,7 @@ test("a recipient who leaves mid-download shows the sender's card as interrupted
   await first.close();
   await expect(
     card.getByText(
-      `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
+      `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
     ),
   ).toBeVisible({ timeout: 3_000 });
 
@@ -1158,9 +1160,11 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   const button = takeButton(recipient);
   const tryAgain = recipient.getByRole("button", { name: "Try again" });
   const opened = card.getByText(`${name}'s link has been opened`);
-  const interrupted = card.getByText(
-    `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
-  );
+  // The small file is in the browser's hands by then, so the sender can't tell. Only the first drop is known to be at the end.
+  const interrupted = (atEnd: boolean) =>
+    card.getByText(
+      `The transfer through ${name}'s link was interrupted${atEnd ? " at the end" : ""}. If it didn't arrive, the link can be opened again.`,
+    );
   /** Clicks Receive on the open offer with the dialog doing `mode`, after clearing the log. */
   const pick = async (mode: string) => {
     await expect(opened).toBeVisible();
@@ -1196,11 +1200,11 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await recipient.getByRole("button", { name: "Stop", exact: true }).click();
   await problem(
     "You stopped the download",
-    "Nothing was saved, and the sender sees that it didn't arrive.",
+    "Nothing was saved. The sender's page may not show that, so let them know.",
   );
   expect(await saved()).toEqual(["pick", "pick"]);
   // Retrying before the sender sees the drop would find the link still busy.
-  await expect(interrupted).toBeVisible();
+  await expect(interrupted(true)).toBeVisible();
   await tryAgain.click();
 
   // Out of space on the second write: the file is aborted and removed, never closed.
@@ -1208,7 +1212,7 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await problem("Couldn't save to your disk", "Check that there's enough space on your disk.");
   expect(await saved()).toEqual(["pick", "write", "write", "abort", "remove"]);
   // The sender had started sending, so the drop shows as interrupted.
-  await expect(interrupted).toBeVisible();
+  await expect(interrupted(false)).toBeVisible();
   await tryAgain.click();
 
   // Picked under another name, and written in full.
