@@ -26,7 +26,7 @@ The submit page asks in the same way while a text field holds text that hasn't b
 
 ### What it amends
 
-- 0184, Context, "the browser asks before a tab with an open transfer closes", and Consequences, "The browser asks first while one is open": also while the send page holds a typed secret and no link (0250).
+- 0184, Context, "the browser asks before a tab with an open transfer closes", and Consequences, "The browser asks first while one is open": also while the send page holds a typed secret and no link, or the submit page an undelivered text (0250).
 
 ## Consequences
 
