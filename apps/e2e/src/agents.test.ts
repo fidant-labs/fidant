@@ -52,7 +52,7 @@ test("docs/runbooks/README.md lists every runbook, a script under its runbook's 
     .map((path) => path.replace("docs/runbooks/", "").replace(/\.sh$/, ".md"));
   assert.ok(files.length > 20);
   assert.deepEqual(
-    files.filter((file) => file !== "README.md" && !readme.includes(`\`${file}\``)),
+    files.filter((file) => file !== "README.md" && !readme.includes(`\n| \`${file}\``)),
     [],
   );
 });
