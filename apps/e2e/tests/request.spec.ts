@@ -33,11 +33,13 @@ import {
   allowClipboard,
   askingNotification,
   breakableSender,
+  type CuttableSignal,
   canaryFile,
   choose,
   chooseFile,
   clearFinished,
   continueToLinks,
+  cuttableSignal,
   delivered,
   expect,
   expectStepAtTop,
@@ -1169,7 +1171,7 @@ test.describe("submitting to a request with the CLI", () => {
           "--file",
           planLabel,
         );
-        const answer: [label: string, file: CanaryFile][] = [
+        const answer: [[label: string, file: CanaryFile], [label: string, file: CanaryFile]] = [
           [contractLabel, contract],
           [planLabel, plan],
         ];
@@ -1226,6 +1228,49 @@ test.describe("submitting to a request with the CLI", () => {
         expect(sent.code, sent.stderr).toBe(0);
         await expectSaved(await cli.exited, folder, answer);
       });
+
+      for (const lost of [false, true]) {
+        test(`fidant request --file takes files swapped between fields halfway from the start${lost ? ", also from a sender back on a new socket" : ""}`, async ({
+          demo,
+          leaks,
+          canary,
+          observed,
+          recordingProxy,
+        }) => {
+          const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+          const { cli, folder, answer } = await requestTwo(proxy, leaks, canary, "");
+          let signal: CuttableSignal | undefined;
+          const sender = await submitSwapped(demo, await cli.link, answer, async (p) => {
+            if (lost) {
+              signal = await cuttableSignal(p);
+            }
+          });
+          await expect
+            .poll(async () => {
+              const parts = await Promise.all(
+                (await readdir(folder)).map((name) => stat(join(folder, name))),
+              );
+              return Math.max(0, ...parts.map(({ size }) => size));
+            })
+            .toBeGreaterThan(100_000);
+          await signal?.cut();
+          await removeStalled(sender);
+          await submitAnswer(sender, answer);
+          // The CLI joins again 5 s after `host-gone`, and a page whose socket was cut first connects again.
+          await expect(submitted(sender)).toBeVisible({ timeout: 20_000 });
+          await expectSaved(await cli.exited, folder, answer);
+          if (signal) {
+            expect(
+              signal.serverClosedAt(),
+              "the new socket took over from the old one",
+            ).toBeDefined();
+            const hosts = (await pageFrames(observed, "frame-sent", "sender")).filter(
+              ({ t }) => t === "host",
+            );
+            expect(new Set(hosts.map(({ owner }) => owner)).size, "the sender's secrets").toBe(1);
+          }
+        });
+      }
     });
 
     test("fidant request continues a file whose connection drops halfway, sending only the rest", async ({
@@ -3226,6 +3271,76 @@ async function expectItems(page: Page, items: [string, string | CanaryFile][]): 
     expect(sha256Hex(bytes)).toBe(sha256Hex(sent.bytes));
   }
 }
+
+/** Fills each label's file field and submits. */
+async function submitAnswer(sender: Page, answer: [label: string, file: CanaryFile][]) {
+  for (const [label, file] of answer) {
+    await chooseFor(sender, label, file);
+  }
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+}
+
+/** Submits the two files of `answer` in each other's fields, and stalls after 4 CHUNKs. */
+async function submitSwapped(
+  demo: { open(name: string): Promise<Page> },
+  link: string,
+  [[labelA, fileA], [labelB, fileB]]: [[string, CanaryFile], [string, CanaryFile]],
+  setup?: (page: Page) => Promise<void>,
+): Promise<Page> {
+  const sender = await openSubmit(demo, link, "sender", async (p) => {
+    await p.addInitScript(breakableSender);
+    await setup?.(p);
+  });
+  await sender.evaluate(() => Object.assign(globalThis, { stallAt: 4 }));
+  await submitAnswer(sender, [
+    [labelA, fileB],
+    [labelB, fileA],
+  ]);
+  return sender;
+}
+
+/** Presses Remove on a stalled submission. One call, so the next connection isn't stalled. */
+async function removeStalled(sender: Page): Promise<void> {
+  await submission(sender)
+    .getByRole("button", { name: /^Remove/ })
+    .evaluate((button: HTMLElement) => {
+      button.click();
+      (globalThis as { stalled?: boolean }).stalled = false;
+    });
+}
+
+test("files swapped between fields after a drop arrive under the right labels on Try again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 300_001 }));
+  const plan = leaks.watch(canaryFile(canary.fork("plan"), { size: 28 }));
+  const answer: [[string, CanaryFile], [string, CanaryFile]] = [
+    [makeLabel(leaks, canary, "Signed contract"), contract],
+    [makeLabel(leaks, canary, "Floor plan"), plan],
+  ];
+  const page = await demo.open("recipient");
+  await askFor(
+    page,
+    answer.map(([label]) => ["file", label]),
+  );
+  const sender = await submitSwapped(demo, await createLink(page), answer);
+  await expect
+    .poll(() =>
+      page.getByRole("progressbar").evaluate((progress) => (progress as HTMLProgressElement).value),
+    )
+    .toBeGreaterThan(0);
+  // Remove alone makes the page wait for a new sender, with nothing kept, so the route drops first.
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  await removeStalled(sender);
+  await submitAnswer(sender, answer);
+  await again.click();
+  await expectItems(page, answer);
+  await expect(submitted(sender)).toBeVisible();
+});
 
 const BUNDLE_OFFER = "The sender answered your request";
 

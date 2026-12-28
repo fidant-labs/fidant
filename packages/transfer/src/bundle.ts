@@ -4,8 +4,9 @@
 //
 // Bytes: the manifest's byte length as a u32 big-endian, the UTF-8 JSON
 // manifest [[name, type, size], ...] with one entry per field in the form's
-// order, then the items' bytes back to back in the same order. A text item is
-// [TEXT_NAME, TEXT_TYPE, bytes], so isTextOffer tells it from a file.
+// order and maybe spaces after it (0221), then the items' bytes back to back in
+// the same order. A text item is [TEXT_NAME, TEXT_TYPE, bytes], so isTextOffer
+// tells it from a file.
 
 import { type Field, type FieldKind, isChoiceAnswer } from "./form.ts";
 import { fileProblem } from "./frames.ts";
@@ -35,10 +36,10 @@ export type BundleItem = {
 /** One item of a manifest. */
 export type BundleEntry = { name: string; type: string; size: number };
 
-/** The bundle's bytes before its items: the manifest's length, then the manifest. */
-function header(items: readonly BundleEntry[]): Uint8Array<ArrayBuffer> {
+/** The bundle's bytes before its items: the manifest's length, then the manifest and `spaces`. */
+function header(items: readonly BundleEntry[], spaces = 0): Uint8Array<ArrayBuffer> {
   const manifest = new TextEncoder().encode(
-    JSON.stringify(items.map((item) => [item.name, item.type, item.size])),
+    JSON.stringify(items.map((item) => [item.name, item.type, item.size])) + " ".repeat(spaces),
   );
   const bytes = new Uint8Array(4 + manifest.length);
   new DataView(bytes.buffer).setUint32(0, manifest.length);
@@ -54,10 +55,18 @@ export function bundleOf(items: readonly File[]): File {
 /**
  * The bundle of `items` as a FileSource, for items that aren't Blobs (a file `fidant browser`
  * hands over). It reads each item only through slices of it, and never an empty one.
+ * Spaces after the manifest keep its size, and so its META, out of `usedSizes` (0221).
  */
-export function bundleSource(items: readonly FileSource[]): FileSource {
-  const head = header(items);
-  const size = items.reduce((sum, item) => sum + item.size, head.length);
+export function bundleSource(
+  items: readonly FileSource[],
+  usedSizes: ReadonlySet<number> = new Set(),
+): FileSource {
+  const unspaced = items.reduce((sum, item) => sum + item.size, header(items).length);
+  let size = unspaced;
+  while (usedSizes.has(size)) {
+    size++;
+  }
+  const head = header(items, size - unspaced);
   return {
     name: BUNDLE_NAME,
     type: BUNDLE_TYPE,

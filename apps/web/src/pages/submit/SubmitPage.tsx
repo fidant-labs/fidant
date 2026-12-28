@@ -117,6 +117,7 @@ export function SubmitPage({
   const submittedRef = useRef(false);
   // Every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
+  const [submittedSizes] = useState(() => new Set<number>());
   const {
     file: bundle,
     going,
@@ -126,7 +127,7 @@ export function SubmitPage({
     preparedRef,
     prepare,
     showPrepared,
-  } = usePrepared();
+  } = usePrepared(submittedSizes);
   // What goes: the only item, or the bundle of several.
   const file = going.length === 1 ? going[0] : bundle;
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
@@ -316,6 +317,7 @@ export function SubmitPage({
     armSound();
     submittedRef.current = true;
     setSubmitted(true);
+    submittedSizes.add(payload.file.size);
     answerRef.current.resolve({ ...payload, from: name });
     // A group's page let go of the link once it had the form: it hosts it again, reads the form
     // again on that pairing and sends only if it is unchanged (0108 point 5).
