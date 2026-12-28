@@ -290,10 +290,11 @@ test("sends a file and reports a matching receipt", async () => {
   assert.equal(o.progress.at(-1), bytes.length);
 });
 
-test("onEndSent is called once all of the file and END went out, and not before", async () => {
+test("onEndSent is called once all of the file and END went out, and not before", async (t) => {
   const { secret } = createLink("https://localhost");
   for (const credit of [0, 1]) {
     const abort = new AbortController();
+    t.after(() => abort.abort());
     const o = options(
       acceptingChannel(secret, ATTEMPT, credit),
       secret,
@@ -303,9 +304,7 @@ test("onEndSent is called once all of the file and END went out, and not before"
     let ends = 0;
     const result = sendFile({ ...o.value, onEndSent: () => ends++ });
     const rejected = assert.rejects(result);
-    for (let turn = 0; turn < 200 && ends === 0; turn++) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await until(() => (credit ? ends > 0 : o.wasAccepted()));
     assert.equal(o.wasAccepted(), true);
     assert.equal(ends, credit, `${credit} CHUNK granted`);
     abort.abort();
