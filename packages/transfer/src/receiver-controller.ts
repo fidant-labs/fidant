@@ -252,6 +252,8 @@
 // so does each new attempt of a paired page to bring the next key; otherwise the attempt ends. After
 // the offer, receiveFile cuts a sender that stalls, and the attempt ends as declined and keeps its
 // socket as after a delivery (decision 0125).
+// A sender whose RECEIPT was lost sends all of it again. It gets RECEIPT for that too, but an answer
+// that is still its key's latest in the link's `listed` calls `repeated`, not `received` (decision 0235).
 
 import type {
   CodeResult,
@@ -506,6 +508,8 @@ export type ReceiverHooks = {
   check?(blob: Blob): Promise<boolean>;
   /** RECEIPT went out, even if the attempt ended meanwhile; it then ends as received. */
   received?(result: Arrived): void;
+  /** In place of `received`, for an answer that equals its sender's latest on the group's link (decision 0235). */
+  repeated?(): void;
   /**
    * All of it arrived and the sink closed, but the connection was lost before RECEIPT went out; the
    * attempt then ends as received (0223). Without it, and always on a group's link, such an attempt
@@ -539,6 +543,11 @@ export type ReceiverRequest = {
   | {
       /** A group's link (decision 0108): one pairing, no pin. */
       group: {
+        /**
+         * Each sender key's latest answer that the link has listed, its checksum and name, for all
+         * the link's pairings: at most MAX_SUBMISSIONS of them (decision 0235).
+         */
+        listed: Map<string, string>;
         /** Once the sender's key holds. */
         onPaired(): void;
         /** When the paired page's pairing ended, and how. */
@@ -1483,6 +1492,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
       }
       const { confirm } = hooks;
+      let name = "";
       // A group's submission counts only once its sender heard "delivered", or it could arrive twice.
       const arrivedHook = group ? undefined : hooks.arrived;
       const confirmed =
@@ -1525,6 +1535,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         onOffer(offer) {
           attempt.resuming = false;
           attempt.offered = true;
+          name = offer.from;
           if (!current()) {
             return new Promise(() => {});
           }
@@ -1583,7 +1594,15 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
-            hooks.received?.(result);
+            const answer = `${encodeBase64url(result.sha256)} ${name}`;
+            if (group && senderKey !== undefined && group.listed.get(senderKey) === answer) {
+              hooks.repeated?.();
+            } else {
+              if (group && senderKey !== undefined) {
+                group.listed.set(senderKey, answer);
+              }
+              hooks.received?.(result);
+            }
             settle({ type: "received" }, linger);
           }
         },

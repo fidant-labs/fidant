@@ -8,6 +8,9 @@
 // A submission counts as soon as its files are saved. Its receiver then holds its socket
 // for up to 5 s (0124 point 6), which takes no place among the 4, and which the collector waits for only before it ends.
 //
+// An answer that its sender sends again because the receipt was lost isn't saved a second time and
+// takes no place (0235).
+//
 // It ends when the link is full, when close() or stop() ended its last receiver, or after a
 // receiver ended in a way that every later one would. It logs nothing.
 
@@ -28,7 +31,7 @@ const DRAIN_MS = 300_000;
 
 /** What one receiver says, from its first `waiting` to its end. */
 export type Report = {
-  /** Every event but `saved`, which is an end. */
+  /** Every event but `saved` and `repeated`, which are ends. */
   onEvent(event: ReceiverEvent): void;
   /** Said once: when its files are saved, or when the receiver ended any other way. */
   onEnd(end: ReceiverEnd): void;
@@ -51,7 +54,7 @@ export type Collector = {
 };
 
 export function collectRequest(
-  options: Omit<ReceiverOptions, "onEvent" | "group"> & {
+  options: Omit<ReceiverOptions, "onEvent" | "group" | "listed"> & {
     /** The most submissions the link takes (0222); MAX_SUBMISSIONS when left out. */
     max?: number;
     /** Called for each receiver as it parks. */
@@ -63,9 +66,11 @@ export function collectRequest(
   const { report, receive = receiveRequest, max, ...receiverOptions } = options;
   /** What each receiver reserves until its offer says the files' size. */
   const reserved = options.maxSize ?? MAX_GROUP_FILES_BYTES;
+  /** Each sender key's latest saved answer, in memory until the run ends (0235). */
+  const listed = new Map<string, string>();
   /** The receivers that haven't saved their files or ended, at most one of them not paired. */
   const runs = new Map<Receiver, { paired: boolean; accepted: boolean }>();
-  /** How many receivers aren't done: `runs`, and those that saved their files and hold their socket. */
+  /** How many receivers aren't done: `runs`, and those that delivered and hold their socket. */
   let open = 0;
   let saved = 0;
   /** The bytes of the saved files. */
@@ -94,8 +99,9 @@ export function collectRequest(
     const receiver = receive({
       ...receiverOptions,
       group: true,
+      listed,
       onEvent: (event) => {
-        if (event.type === "saved") {
+        if (event.type === "saved" || event.type === "repeated") {
           ended(event);
           return;
         }
@@ -114,7 +120,7 @@ export function collectRequest(
     open++;
     const ended = (end: ReceiverEnd) => {
       if (!runs.delete(receiver)) {
-        // Counted when its files were saved.
+        // Told when its files were saved, or came again.
         return;
       }
       onEnd(end);

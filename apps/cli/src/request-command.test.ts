@@ -1136,6 +1136,21 @@ test("--group numbers each submission at its accept and prints each path once, a
   assert.equal(h.err().match(/Waiting for a sender/g)?.length, 1, "once, not per receiver");
 });
 
+test("--group says that a submission came again, with no second path and no count", async () => {
+  const h = await groupHarness();
+  h.run(0).accept("a.txt");
+  await h.run(0).finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
+  h.run(1).accept("a.txt");
+  await h.run(1).finish({ type: "repeated" });
+  h.events.emit("SIGTERM", "SIGTERM");
+  assert.equal(await h.code, 143);
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/a.txt"]);
+  assert.match(
+    h.err(),
+    /\nSubmission 2: The same submission came again from the same sender, who hadn't heard that it arrived\. It was saved already, so this copy wasn't kept\.\nSaved 1 file\.\n$/,
+  );
+});
+
 test("--group exits 0 when --wait runs out with a file saved, and an accept doesn't stop the timer", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await groupHarness(5000);

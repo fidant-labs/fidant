@@ -102,19 +102,20 @@ const RECEIVE_OPTIONS = {
   version: OPTIONS.version,
 };
 
+const { tokens } = parseArgs({
+  args: process.argv.slice(2),
+  options: OPTIONS,
+  allowPositionals: true,
+  strict: false,
+  tokens: true,
+});
+
 /**
  * Where the command is among the arguments: the first that is no option or option value,
  * before any `--`, so options may come before it, as with git. -1 for bare fidant, which is
  * short for send (FID-736).
  */
 const commandAt = (() => {
-  const { tokens } = parseArgs({
-    args: process.argv.slice(2),
-    options: OPTIONS,
-    allowPositionals: true,
-    strict: false,
-    tokens: true,
-  });
   const first = tokens.find((token) => token.kind !== "option");
   return first?.kind === "positional" && (commands as readonly string[]).includes(first.value)
     ? first.index
@@ -675,11 +676,28 @@ const UNNAMED = "it isn't named in case it is the secret";
 // The same beside --pick: one without quotes, or with a dash first, reads as options (0130 point 9).
 const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
 
-// The same beside a field of a request's form, whose label or option without quotes reads so too (0232).
-const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day". fidant request --help lists the options.`;
-
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
+
+/**
+ * What parseArgs refused. Its words are kept only for an option the CLI has, when they name that
+ * option and never its value. Anything else is told by its place, since an option the CLI doesn't
+ * have can be a secret typed by mistake (0230 point 4). Beside a field of a request's form it is
+ * more likely part of a label without quotes (0232 point 8).
+ */
+function optionProblem(error: unknown): string {
+  const { code, message } = error as NodeJS.ErrnoException;
+  if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    return message;
+  }
+  const unknown = tokens.find((t) => t.kind === "option" && !Object.hasOwn(OPTIONS, t.name));
+  const which = unknown ? `argument ${unknown.index + 1} after "fidant"` : "an argument";
+  const why =
+    command === "request" && tokens.some((t) => t.kind === "option" && isFieldFlag(t.name))
+      ? 'part of a label: put each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day".'
+      : "a secret. A file whose name starts with - goes after --.";
+  return `${which} isn't an option of the CLI. It isn't shown in case it is ${why}`;
+}
 
 function parse() {
   const args = process.argv.slice(2).filter((_, at) => at !== commandAt);
@@ -694,7 +712,6 @@ function parse() {
       args,
       options: (receive ? RECEIVE_OPTIONS : OPTIONS) as typeof OPTIONS,
       allowPositionals: true,
-      tokens: true,
     });
   } catch (error) {
     if (receive) {
@@ -707,16 +724,10 @@ function parse() {
     if (flags.some((arg) => arg === "--pick" || arg.startsWith("--pick="))) {
       return usageError(PICK_PARSE_ERROR);
     }
-    if (
-      command === "request" &&
-      flags.some((arg) => /^--(?:text|choice|multi-choice)(?:=|$)/.test(arg))
-    ) {
-      return usageError(FORM_PARSE_ERROR);
-    }
-    return usageError(`${(error as Error).message}\n\n${shortUsage(command)}`);
+    return usageError(`${optionProblem(error)}\n\n${shortUsage(command)}`);
   }
 }
-const { values, positionals, tokens } = parse();
+const { values, positionals } = parse();
 const browser = command === "browser";
 // The request link fidant submit sends to.
 const requestLink =

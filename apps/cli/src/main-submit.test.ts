@@ -406,7 +406,10 @@ test("fidant request never shows a label or an option of a field in a usage erro
   const folder =
     "can't save in the place you named: no such file or directory (ENOENT). It isn't named in case it is part of a label. Put each label in quotes.\n";
   const count = /^fidant: name one folder\. Put each label in quotes\.\n\nUsage: /;
-  const parse = /^fidant: an option or its value wasn't understood, and beside a field's label/;
+  const parse = (place: number) =>
+    new RegExp(
+      `^fidant: argument ${place} after "fidant" isn't an option of the CLI\\. It isn't shown in case it is part of a label: put each label, .* in quotes, `,
+    );
   for (const [args, stderr] of [
     [["--text="], "--text 1 isn't a label the form can show: use 1 to 60 ordinary characters.\n"],
     [
@@ -434,9 +437,10 @@ test("fidant request never shows a label or an option of a field in a usage erro
       ["--multi-choice=Hunter2\nS", "--secret"],
       "--secret can't be used with --multi-choice: to ask for a secret beside other things, or under a label of its own, use --text.\n",
     ],
-    [["--text", "-hunter2"], parse],
-    [["--text", "IBAN", "--hunter2"], parse],
-    [["--multi-choice", "-hunter2\nS"], parse],
+    [["--text", "-hunter2"], /^fidant: Option '--text' argument is ambiguous\./],
+    [["--text", "IBAN", "--hunter2"], parse(4 + UNREACHABLE.length)],
+    [["--file=ID", "-hunter2"], parse(3 + UNREACHABLE.length)],
+    [["--multi-choice", "-hunter2\nS"], /^fidant: Option '--multi-choice' argument is ambiguous\./],
     [
       Array.from({ length: 40 }, (_, i) => `hunter2 ${"名".repeat(20)}${i}`).reduce<string[]>(
         ([flag], option) => [`${flag}\n${option}`],
