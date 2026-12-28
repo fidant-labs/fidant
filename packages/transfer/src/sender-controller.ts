@@ -101,6 +101,7 @@ export const ACTION_CAPABILITY = {
   "channel-open": null,
   checked: "check",
   "check-differs": "check",
+  mismatch: "check",
   accepted: null,
   progress: null,
   "end-sent": null,
@@ -264,8 +265,9 @@ export type SenderController = {
   /** Ends every connection but keeps the signaling client open, as the page does before the back-forward cache. */
   closeConnections(): void;
   /**
-   * The sender's own verdict on `number`, the safety number they compared; does nothing without an
-   * open check, or when the link's current connection reported another number or none yet.
+   * The sender's own verdict on `number`, the safety number they compared. Without an open check, or
+   * when the link's current connection reported another number or none yet, a match does nothing and
+   * a differs is only noted (`mismatched`).
    */
   confirm(linkId: string, matches: boolean, number: string): void;
   /**
@@ -1042,6 +1044,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
     },
     closeConnections,
     confirm(linkId, matches, number) {
+      // Also about a number that was just replaced: the other side decides when that happens.
+      if (!matches) {
+        dispatch({ type: "mismatch", linkId });
+      }
       const connection = connections.get(linkId);
       if (connection?.number === number) {
         connection.said = matches;

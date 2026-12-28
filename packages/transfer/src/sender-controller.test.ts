@@ -1341,6 +1341,7 @@ test("an answer counts only for the number the link's current connection reporte
   h.controller.confirm(linkId, false, "111 111");
   await settle();
   assert.equal(h.recipient()?.status, "checking", "an answer about the old number is ignored");
+  assert.equal(h.recipient()?.mismatched, true, "but that it differed is noted");
   assert.equal(
     h.actions().some((a) => a.type === "checked"),
     false,
@@ -1385,6 +1386,25 @@ test("the channel closing after the sender said the numbers differ is check-diff
   assert.ok(types.includes("check-differs"));
   assert.equal(types.includes("dropped"), false);
   assert.equal(h.recipient()?.error, CHECK_DIFFERS);
+});
+
+test("the sender saying the numbers differ is noted at once, also when the time runs out first", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  // It never closes, so the page waits for it to.
+  peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "1"));
+  await settle();
+  t.mock.timers.tick(CHECK_TIMEOUT_MS - 1);
+  h.controller.confirm(linkId, false, "1");
+  assert.equal(h.recipient()?.mismatched, true);
+  t.mock.timers.tick(1);
+  assert.equal(h.recipient()?.error, CHECK_EXPIRED);
+  await h.join(linkId, A2);
+  assert.equal(h.recipient()?.status, "connecting");
+  assert.equal(h.recipient()?.mismatched, true);
 });
 
 test("a safety number not confirmed within CHECK_TIMEOUT_MS times out as CHECK_EXPIRED", async (t) => {
