@@ -18,7 +18,10 @@ const URL_LINE = "https://fidant.test/s/abc#key";
 const FINGERPRINT = "F".repeat(22);
 
 /** What a run asks for and where it goes: files or a secret it saves, or a secret it shows. */
-type Answer = Pick<RequestOptions, "secret" | "fields" | "folder" | "maxSize" | "from" | "group">;
+type Answer = Pick<
+  RequestOptions,
+  "secret" | "fields" | "folder" | "maxSize" | "stopAfter" | "from" | "group"
+>;
 const FILE: Answer = { folder: "/tmp/in" };
 const SAVE_SECRET: Answer = { secret: true, folder: "/tmp/in" };
 const SHOW_SECRET: Answer = { secret: true, folder: undefined };
@@ -1215,6 +1218,38 @@ test("--group exits 0 and says so once the link is full", async () => {
   assert.equal(await h.code, EXIT.delivered);
   assert.equal(h.out.length, 101);
   assert.match(h.err(), /\nSaved 100 files\.\nThe link is full: .*100 files.*512 MiB.*\n$/);
+});
+
+test("--stop-after ends the link at that number, and names it", async () => {
+  for (const [stopAfter, answer, full] of [
+    [1, {}, "1 file, and 512 MiB in all"],
+    [2, {}, "2 files, and 512 MiB in all"],
+    [1, { fields: [field("Contract")] }, "1 submission, and 512 MiB in all"],
+    [2, { secret: true }, "2 secrets"],
+  ] as const) {
+    const h = await groupHarness(60_000, { ...FILE, ...answer, stopAfter });
+    for (let at = 0; at < stopAfter; at++) {
+      h.run(at).accept("a.txt");
+      await h.run(at).finish({ type: "saved", paths: [`/tmp/in/${at}.txt`] });
+    }
+    assert.equal(await h.code, EXIT.delivered);
+    assert.equal(h.runs.length, stopAfter, "nothing more parks");
+    assert.ok(h.err().endsWith(`\nThe link is full: it takes at most ${full}.\n`), h.err());
+  }
+});
+
+test("--group with --max-size names it for a submission that is too large, and goes on", async () => {
+  const h = await groupHarness(60_000, { ...FILE, maxSize: 500 });
+  h.run(0).emit({ type: "paired" });
+  h.run(0).emit({ type: "sender-key", fingerprint: "f".repeat(22) });
+  await h.run(0).finish({ type: "failed", reason: "too-big" });
+  assert.match(
+    h.err(),
+    /\nSubmission 1: The sender offered more than --max-size, so the CLI declined it\.\n$/,
+  );
+  assert.equal(h.runs.length, 2);
+  h.events.emit("SIGINT", "SIGINT");
+  assert.equal(await h.code, 130);
 });
 
 /** The receiver takes a secret of 7 bytes that its sender named. */

@@ -21,7 +21,7 @@ import {
   SLOW_DIRECT_MS,
   webRtcAvailable,
 } from "./peer.ts";
-import { relayLine, UNMARKED_VERSION, versionMarker } from "./peer-signal.ts";
+import { closedMarker, relayLine, UNMARKED_VERSION, versionMarker } from "./peer-signal.ts";
 
 const candidate = {
   candidate: "candidate:1 1 udp 2122260223 192.168.1.2 54400 typ host",
@@ -335,6 +335,7 @@ async function harness(
     | "onPath"
     | "onRelayAdded"
     | "onOffer"
+    | "onLinkClosed"
     | "certificate"
     | "rtc"
     | "relayFallbackMs"
@@ -2587,4 +2588,35 @@ test("no deadline outlives close() or a failure", async (t) => {
     assert.equal(reads, 0, end);
     assert.equal(sender.closes.length, end === "close" ? 0 : 1);
   }
+});
+
+test("only a sender told of closed links hears the closed marker, and anyone else drops it", async () => {
+  let told = 0;
+  const onLinkClosed = () => {
+    told += 1;
+  };
+  resetFake(SENDER_FP);
+  const sender = await harness("s", undefined, [], true, false, { onLinkClosed });
+  // Sealed for another attempt, it proves nothing.
+  await sender.relayFrom("B".repeat(22), closedMarker());
+  assert.equal(told, 0);
+
+  resetFake(SENDER_FP);
+  const closed = await harness("s", undefined, [], true, false, { onLinkClosed });
+  await closed.relay(closedMarker());
+  assert.equal(told, 1);
+
+  // A sender from before the marker, or of a send link, goes on as if nothing came.
+  resetFake(SENDER_FP);
+  const other = await harness("s");
+  await other.relay(closedMarker());
+  await other.relay(await recipientCommit());
+  assert.deepEqual(await kinds(other, 1), ["offer"]);
+  assert.deepEqual(other.closes, []);
+
+  resetFake(RECIPIENT_FP);
+  const recipient = await harness("r", undefined, [], true, true, { onLinkClosed });
+  await recipient.relay(closedMarker());
+  assert.equal(told, 1);
+  assert.deepEqual(recipient.closes, []);
 });

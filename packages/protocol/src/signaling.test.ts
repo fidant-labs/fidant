@@ -329,6 +329,7 @@ test("rejects extra fields", () => {
     { t: "join", link, attempt, token, ...extra },
     { t: "join", link, attempt, wait: true, ...extra },
     { t: "join", link, attempt, wait: true, group: true, ...extra },
+    { t: "join", link, attempt, wait: true, group: true, closed: true, ...extra },
     { ...email, ...extra },
     { t: "gate", link, ...extra },
     { t: "send-code", link, ...extra },
@@ -733,6 +734,17 @@ test("takes group only as true, and only with wait", () => {
   assert.equal(client({ t: "join", link, attempt, token, wait: true, group: true }), undefined);
   assert.equal(client({ t: "join", link: "short", attempt, wait: true, group: true }), undefined);
   assert.equal(server({ t: "join", link, attempt, wait: true, group: true }), undefined);
+});
+
+test("takes closed only as true, and only with wait and group (0227)", () => {
+  const join = { t: "join", link, attempt, wait: true, group: true, closed: true };
+  assert.deepEqual(client(join), join);
+  for (const value of [false, "true", 1, null, []]) {
+    assert.equal(client({ ...join, closed: value }), undefined, String(value));
+  }
+  assert.equal(client({ t: "join", link, attempt, wait: true, closed: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt, closed: true }), undefined);
+  assert.equal(client({ ...join, token }), undefined);
 });
 
 test("treats a present but invalid mark as invalid, not as absent", () => {
