@@ -2676,7 +2676,7 @@ test("one bar sums up two request links, names the one that needs the requester 
   await expect(bar).toContainText("The reply is held");
   await show.click();
   await expect.soft(card(long).getByText(NUMBER_DIFFERS)).toBeFocused();
-  await fingerprint(card(long)).fill("x");
+  await fingerprint(card(long)).fill("!");
   await show.click();
   await expect.soft(result(card(long), NO_MATCH)).toBeFocused();
   await fingerprint(card(long)).fill("");
@@ -2715,7 +2715,7 @@ test("Remove and Request another file ask first while a file isn't downloaded", 
   const question = page.getByText("What you requested is lost unless saved.");
   const anyway = page.getByRole("button", { name: "Clear anyway" });
   // A wrong fingerprint can be corrected, so the file it holds isn't lost yet.
-  await fingerprint(page).fill("x");
+  await fingerprint(page).fill("!");
   await expect(download).toHaveCount(0);
   // The logo's arc: neither the green dot nor the check while a reply is held (decision 0245).
   const icon = page.locator('link[rel="icon"][type="image/svg+xml"]');
