@@ -383,7 +383,7 @@ export type ReceiverProblem =
   | "left"
   /** With afterLoss "continue": a link's first connection never opened. */
   | "connect"
-  /** On a link whose key hasn't worked yet, the sender's first signal didn't open: the link's key is probably wrong. */
+  /** On a link whose key hasn't worked yet, the sender gave up and none of its signals had opened: the link's key is probably wrong. */
   | "unreadable"
   /** The recipient's own sink couldn't save what arrived. */
   | "save"
@@ -681,7 +681,7 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   rejoining?: boolean;
   /** receiveFile rejected with a lost connection and the attempt waits for `host-gone`. */
   receiveFailed?: boolean;
-  /** Settles once the sender's latest signal was read, which can end the attempt as `unreadable`. */
+  /** Settles once the sender's latest signal was read. */
   reading?: Promise<void> | undefined;
   /** The join waits for its sender, from the `join` with `wait` until `joined`: a request's (0074), or a link's after the accept (0146) or for a sender that left (0186). */
   parked?: boolean;
@@ -1750,10 +1750,6 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (reason === "connection-failed" || reason === "connection-closed") {
             neverConnected();
           }
-          if (reason === "unreadable" && options.link && !keyWorks) {
-            finish({ type: "error", problem: "unreadable" });
-            return;
-          }
           return reason === "unsupported"
             ? finish({ type: "error", problem: "browser" })
             : reason === "outdated" || reason === "peer-outdated"
@@ -2047,7 +2043,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           break;
         }
         case "refused":
-          // A signal still being read says why the sender gave up, if it doesn't open.
+          // Whether the signals before it opened says why the sender gave up.
           if (message.reason === "drop" && attempt.reading && !attempt.peer?.answered) {
             const { reading } = attempt;
             attempt.reading = undefined;
@@ -2100,6 +2096,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           if (message.reason === "drop") {
             neverConnected();
+            if (options.link && attempt.peer?.unread && !keyWorks) {
+              finish({ type: "error", problem: "unreadable" });
+              break;
+            }
           }
           if (attempt.saidDiffers) {
             finish({ type: "error", problem: "differs" });

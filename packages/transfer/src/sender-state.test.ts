@@ -1390,6 +1390,15 @@ test("a joiner whose first signal didn't open marks the recipient badLink until 
   assert.deepEqual(ended.effects[0], { type: "refuse", linkId, attempt: A, reason: "drop" });
   const next = findRecipient(update(ended.state, joined(linkId, B)).state, linkId);
   assert.equal(next && "badLink" in next, false);
+
+  // The fifth failed check ends the link, so the card doesn't ask to send it again.
+  let { state, linkId: id } = withChecked();
+  for (let i = 0; i < CHECK_ATTEMPTS; i++) {
+    state = run(state, joined(id, `${i}`.repeat(22), true)).state;
+    state = update(state, { type: "dropped", linkId: id, unreadable: true }).state;
+  }
+  assert.equal(findRecipient(state, id)?.locked, true);
+  assert.equal("badLink" in (findRecipient(state, id) ?? {}), false);
 });
 
 test("a busy join keeps the relay choice of the attempt in progress", () => {

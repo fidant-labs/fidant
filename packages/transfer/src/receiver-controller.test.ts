@@ -2972,44 +2972,76 @@ test("continue: before the accept a connection that opened joins again at most 4
 });
 
 for (const carried of [false, true]) {
-  test(`a sender's first signal that doesn't open ends a send link's attempt as unreadable at once${carried ? ", with continue" : ""}`, async (t) => {
-    const start = () => (carried ? carryLink(t, { accepted: false }) : sendLink(t));
-    const { h } = await start();
-    (await peerUp(h)).onClose("unreadable");
-    assert.deepEqual(h.ends, [{ type: "error", problem: "unreadable" }]);
-    assert.equal(h.sockets.length, 1);
+  const start = (t: Parameters<typeof harness>[0]) =>
+    carried ? carryLink(t, { accepted: false }) : sendLink(t);
+  const label = carried ? ", with continue" : "";
 
-    // The sender can't open this side's either, and its refusal can come before the signal is read.
-    const { h: raced, linkId } = await start();
-    const { options, peer } = await pairLink(raced);
+  test(`a sender that gives up before any of its signals opened ends a send link's attempt as unreadable${label}`, async (t) => {
+    const { h, linkId } = await start(t);
+    const { peer } = await pairLink(h);
+    // The refusal can come while the signal before it is still being read.
     let read = () => {};
     peer.handleRelay = () =>
       new Promise((resolve) => {
         read = resolve;
       });
-    raced.receive({ t: "relay", link: linkId, data: "signal" });
-    raced.receive({ t: "refused", reason: "drop" });
-    assert.deepEqual(raced.ends, []);
-    options.onClose("unreadable");
+    h.receive({ t: "relay", link: linkId, data: "signal" });
+    h.receive({ t: "refused", reason: "drop" });
+    await settle();
+    assert.deepEqual(h.ends, []);
+    Object.assign(peer, { unread: true });
     read();
     await settle();
-    assert.deepEqual(raced.ends, [{ type: "error", problem: "unreadable" }]);
+    assert.deepEqual(h.ends, [{ type: "error", problem: "unreadable" }]);
+    assert.equal(h.sockets.length, 1);
+  });
+
+  test(`a sender whose signals don't open and that never gives up ends the attempt in time${label}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { h, linkId } = await start(t);
+    const { peer } = await pairLink(h);
+    Object.assign(peer, { unread: true });
+    for (let i = 0; i < 3; i++) {
+      t.mock.timers.tick(10_000 - 1);
+      h.receive({ t: "relay", link: linkId, data: "signal" });
+    }
+    assert.deepEqual(h.ends, []);
+    t.mock.timers.tick(5000);
+    assert.deepEqual(h.ends, [{ type: "error", problem: carried ? "connect" : "lost" }]);
   });
 }
 
-test("a signal that doesn't open is a lost connection once the link's key has worked", async (t) => {
+test("a sender that gives up unread is a lost connection once the link's key has worked, and on a request", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { h } = await carryLink(t, { accepted: false });
+  const { h, linkId } = await carryLink(t, { accepted: false });
   const first = await pairLink(h);
   Object.assign(first.peer, { answered: true });
   first.options.onOpen(silentChannel(), openInfo());
   lostPeer(first.options);
   t.mock.timers.tick(1000);
   h.socket().open();
-  (await peerUp(h)).onClose("unreadable");
-  t.mock.timers.tick(1000);
+  Object.assign((await pairLink(h)).peer, { unread: true });
+  h.receive({ t: "relay", link: linkId, data: "signal" });
+  h.receive({ t: "refused", reason: "drop" });
+  await settle();
   assert.equal(h.sockets.length, 3, "a new attempt");
   assert.deepEqual(h.ends, []);
+
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const { jobKey } = await joinRequest(parsed);
+  const r = harness(t, { request: oneToOne(request) });
+  r.controller.start();
+  await openSocket(r);
+  pair(r);
+  r.receive({ t: "relay", link: request.linkId, data: jobKey });
+  await until(() => r.peers.length > 0, "the pairing");
+  Object.assign(r.peers[0]?.peer ?? {}, { unread: true });
+  r.receive({ t: "relay", link: request.linkId, data: "signal" });
+  r.receive({ t: "refused", reason: "drop" });
+  await settle();
+  assert.deepEqual(r.ends, [{ type: "error", problem: "lost" }]);
 });
 
 test("continue: a link's first connection that never opened ends as connect, a request's as lost", async (t) => {
