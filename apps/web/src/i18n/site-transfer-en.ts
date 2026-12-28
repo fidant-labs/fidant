@@ -924,15 +924,16 @@ export const transfer = {
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
-      /** The requester's page stopped the submission after accepting it (decision 0125). */
+      /** The requester's side stopped the submission after accepting it, which doesn't say why (decisions 0125 and 0222). */
       tooSlow:
-        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take. Nothing was delivered.",
       /** What happens after one of those four ends, unless the link is used up. */
       next: {
         declined: "If they wait for a submission on this link again, it is offered again.",
         failed: "It is tried again when the requester's page reconnects.",
         unsendable: "It is tried again when the requester's page reconnects.",
-        tooSlow: "Remove it, then try again.",
+        tooSlow:
+          "If the files may be too large, ask how much they take. Otherwise, remove it and try again.",
       },
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>

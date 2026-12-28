@@ -1914,3 +1914,32 @@ test("reports that every byte has arrived before END, however soon after the las
   assert.equal(r.progress.length, 2);
   assert.equal(r.progress.at(-1), bytes.length);
 });
+
+for (const goesOut of [true, false]) {
+  test(`a sink that refuses the size ends as too-big with nothing kept${goesOut ? ", and the sender gets DECLINE" : ", also when DECLINE can't go out"}`, async () => {
+    const pair = channelPair();
+    const send = pair.recipient.send.bind(pair.recipient);
+    pair.recipient.send = (frame) => {
+      if (!goesOut && frame[1] === RecipientKind.DECLINE) {
+        pair.close();
+        throw new Error("channel is gone");
+      }
+      send(frame);
+    };
+    const sink = new RecordingSink();
+    sink.write = async () => {
+      throw new ReceiveError("too-big", "over the limit");
+    };
+    // Larger than the credit window, so the sender still sends when it is told.
+    const r = run({ bytes: new Uint8Array(3 * MiB), sink, pair, maxMessageSize: 65536 });
+    const error = await outcome(r.receiving);
+    assert.ok(failedWith("too-big")(error), String(error));
+    assert.equal((error as ReceiveError).resumable, undefined);
+    assert.equal(sink.aborts, 1);
+    if (goesOut) {
+      assert.deepEqual(await r.sending, { type: "declined" }, "the sender could decrypt DECLINE");
+    } else {
+      await assert.rejects(r.sending);
+    }
+  });
+}

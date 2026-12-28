@@ -36,6 +36,9 @@
 // A sender that doesn't gets DECLINE in place of the next CREDIT, and the sink is
 // aborted. Nothing here limits the time before META (see GROUP_OFFER_MS).
 //
+// A sink that refuses the bundle's size, which only its manifest shows, throws "too-big" from
+// write(): the sender gets DECLINE there too, and the receive rejects with "too-big" (0222).
+//
 // Every transfer is a bundle (0114): a META that isn't one ends as
 // "peer-outdated" before onOffer, with neither ACCEPT nor DECLINE sent.
 //
@@ -197,6 +200,8 @@ export type ReceiveFailure =
   | "connection"
   /** The sink failed to write or close the file. */
   | "save"
+  /** The sink refused the bundle's size after ACCEPT; DECLINE went out if the connection still took it (0222). */
+  | "too-big"
   /** INIT named a newer frame version, so this page must reload. */
   | "outdated"
   /** INIT named an older frame version, or META a plain transfer, so the sender's page must reload. */
@@ -427,7 +432,19 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
         }
         if (data.length > 0) {
           lastWrite = sink.write(data);
-          await abortable(saving(lastWrite), writeSignal);
+          try {
+            await abortable(saving(lastWrite), writeSignal);
+          } catch (error) {
+            if (error instanceof ReceiveError && error.reason === "too-big") {
+              part = undefined;
+              await sink.abort().catch(() => {});
+              // The refusal is the outcome even if this DECLINE can't go out.
+              try {
+                await send(await writer.encrypt(RecipientKind.DECLINE, new Uint8Array()));
+              } catch {}
+            }
+            throw error;
+          }
         }
         written++;
         if (written + CREDIT_WINDOW_CHUNKS - granted >= CREDIT_WINDOW_CHUNKS / 2) {
@@ -526,7 +543,7 @@ async function saving<T>(promise: Promise<T>): Promise<T> {
 function classify(error: unknown, signal: AbortSignal): ReceiveError {
   if (
     error instanceof ReceiveError &&
-    (error.reason === "checksum" || error.reason === "mismatch")
+    (error.reason === "checksum" || error.reason === "mismatch" || error.reason === "too-big")
   ) {
     return error;
   }

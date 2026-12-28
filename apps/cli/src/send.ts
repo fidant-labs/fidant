@@ -32,8 +32,8 @@ import type { SignalingServer } from "./signaling.ts";
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
  * (sender.ts's formProblem, 0107), so nothing was sent.
  * `used-up`: submitting to a request, its side connected as often as one run allows (0127).
- * `too-slow`: submitting to a request, its page stopped the submission after accepting it, most
- * likely because it took too long (0125).
+ * `too-slow`: submitting to a request, its side stopped the submission after accepting it, because
+ * it took too long (0125) or its files are too large (0222), which the CLI can't tell apart.
  */
 export type SendOutcome =
   | "delivered"

@@ -142,8 +142,9 @@
 //   opened and turned down. The link stays usable: the next join starts over,
 //   exactly like a join from "waiting".
 // - A decline while receiving means the requester's page stopped a submission it
-//   had accepted, because it stalled (decision 0125). The recipient is marked
-//   "failed" with TOO_SLOW and `locked`, so the sender lets go of the group's
+//   had accepted, because it stalled (decision 0125) or its files were over the
+//   requester's limit (decision 0222), which DECLINE doesn't tell. The recipient
+//   is marked "failed" with TOO_SLOW and `locked`, so the sender lets go of the
 //   link: every later join is refused with "used", and `hostedLinks` leaves it
 //   out. The attempt is only closed, not refused: the `host` that follows drops
 //   the link. On a recipient link, where no page sends it, it ends the attempt as
@@ -502,7 +503,7 @@ export const RECIPIENT_OUTDATED = "The recipient's page runs an older version th
 export const INTERRUPTED = "The connection ended while the file was on its way.";
 export const FILE_LOST = "The file can't be sent any more, so this link no longer works.";
 export const TOO_SLOW =
-  "The requester's page stopped the submission, most likely because it took too long.";
+  "The requester's side stopped the submission: it took too long, or the files are too large.";
 export type RecipientError =
   | typeof INTERRUPTED
   | typeof CHECKSUM_MISMATCH

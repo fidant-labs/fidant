@@ -835,12 +835,13 @@ export const transfer: TransferText = {
       requesterOutdated:
         "Sidan hos den som bad om det kör en äldre version av Fidant, så inget skickades. Be dem ladda om den och skicka en ny förfrågningslänk.",
       tooSlow:
-        "Sidan hos den som bad om det slutade vänta, troligen för att det tog för lång tid, så inget kom fram.",
+        "Den som bad om det tog emot en del och avbröt sedan: det tog för lång tid, eller så är filerna större än de tar emot. Inget kom fram.",
       next: {
         declined: "Om de väntar på svar på länken igen erbjuds det på nytt.",
         failed: "Det skickas igen när deras sida ansluter igen.",
         unsendable: "Den skickas igen när deras sida ansluter igen.",
-        tooSlow: "Ta bort det här och försök igen.",
+        tooSlow:
+          "Kan filerna vara för stora, fråga hur mycket de tar emot. Annars kan du ta bort det här och försöka igen.",
       },
       usedUp: (times: number) =>
         `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Ladda om den och skicka in på nytt.`,

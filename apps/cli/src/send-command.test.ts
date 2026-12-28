@@ -1258,7 +1258,7 @@ test("fidant submit ends with 21 and says why when the page stops the submission
     assert.deepEqual(host?.t === "host" && host.links, [], "the link is let go");
     assert.ok(
       run.err.text.endsWith(
-        `Sending…\nThe requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.\n`,
+        `Sending…\nThe requester's side stopped the submission before all of it had arrived: it took too long, or the files are larger than they take. If they may be too large, ask how much they take. Otherwise, run fidant submit again to retry.\n`,
       ),
       run.err.text,
     );

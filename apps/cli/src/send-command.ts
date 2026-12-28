@@ -57,7 +57,7 @@ const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} 
 
 /** The end line when the request's page stopped the submission after accepting it (0125). */
 const TOO_SLOW =
-  "The requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.";
+  "The requester's side stopped the submission before all of it had arrived: it took too long, or the files are larger than they take. If they may be too large, ask how much they take. Otherwise, run fidant submit again to retry.";
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another
