@@ -18,6 +18,7 @@ import type { Page, Route } from "@playwright/test";
 import { startHandoff } from "../src/cli.ts";
 import {
   canaryFile,
+  choose,
   continueToLinks,
   delivered,
   expect,
@@ -28,7 +29,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { leakFailed } from "../src/leaks/report.ts";
-import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
+import { addRecipient, closing, download, sha256Hex, test } from "../src/transfer.ts";
 
 // The CLI (`fidant browser <file>`, apps/cli) serves one file on 127.0.0.1 and opens the
 // send page with `#local=<port>.<token>`, and the page trades the token for a session token, opens
@@ -771,6 +772,69 @@ test.describe("in a Swedish browser", () => {
     } finally {
       cli.child.kill();
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the CLI's address asks before it drops a typed secret, which nothing else on the page does", async ({
+    demo,
+    leaks,
+    canary,
+    baseURL,
+    loopback,
+    observed,
+  }) => {
+    const origin = new URL(baseURL ?? "").origin;
+    const { run, stop } = await handoffs(origin, leaks, canary, loopback);
+    try {
+      const cli = await run("file");
+      const sender = await demo.open("sender");
+      await openSendPage(sender, HANDOFF_PAGE_SV);
+      const questions: string[] = [];
+      sender.on("dialog", (dialog) => {
+        questions.push(dialog.type());
+        void dialog.dismiss();
+      });
+      expect(await closing(sender), "nothing is added").toBe(false);
+      const picked = leaks.watch(canaryFile(canary.fork("picked"), { size: 1_001 }));
+      await sender.locator("#file").setInputFiles({
+        name: picked.name,
+        mimeType: picked.mime,
+        buffer: picked.bytes,
+      });
+      await expect(sender.locator("#files")).toContainText(picked.name);
+      expect(await closing(sender), "a picked file is still on the computer").toBe(false);
+      await sender.getByRole("button", { name: "Lägg till hemlighet" }).click();
+      expect(await closing(sender), "the box is empty").toBe(false);
+      const box = sender.locator("#secrets textarea");
+      const secret = base32Token(canary.fork("secret"), 40);
+      leaks.watchContent("secret", secret);
+      await box.fill(secret);
+
+      // A language switch and a visit to another page load nothing and keep the secret.
+      await choose(sender, "Språk", "English");
+      await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
+      await choose(sender, "Language", "Svenska");
+      await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE_SV}`);
+      const menu = sender.getByRole("navigation").first();
+      await menu.getByRole("link", { name: "Så fungerar det" }).click();
+      await expect(sender).toHaveURL(`${origin}/sv/hur`);
+      await sender.goBack();
+      await expect(box).toHaveValue(secret);
+      expect(questions).toEqual([]);
+
+      // The CLI's address is the English page's, so the browser loads it, once the person says yes.
+      // Not awaited: in Firefox it waits for its whole timeout after the no.
+      void sender.goto(cli.address).catch(() => {});
+      await expect.poll(() => questions).toEqual(["beforeunload"]);
+      await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE_SV}`);
+      await expect(box).toHaveValue(secret);
+      for (const record of await observed("sender").records()) {
+        expect(JSON.stringify(record), leakFailed("the unused token")).not.toContain(cli.token);
+      }
+      await box.fill("");
+      await expect.poll(() => closing(sender), "the secret is gone").toBe(false);
+    } finally {
+      await stop();
     }
   });
 });
