@@ -69,6 +69,7 @@ import {
   addRecipient,
   bundleHash,
   checkDialog,
+  closing,
   makeFile,
   NUMBER,
   openSender,
@@ -269,14 +270,6 @@ async function downloadItem(page: Page, file: { name: string }): Promise<Buffer>
   expect(saved.suggestedFilename().normalize()).toBe(file.name);
   return readFile(await saved.path());
 }
-
-/** Whether `page` asks before its tab closes. */
-const closing = (page: Page) =>
-  page.evaluate(() => {
-    const event = new Event("beforeunload", { cancelable: true });
-    dispatchEvent(event);
-    return event.defaultPrevented;
-  });
 
 /** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
 const fingerprintOf = (cli: Cli) => printed(cli, /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m);

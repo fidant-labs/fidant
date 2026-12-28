@@ -68,6 +68,9 @@ export const secretsAlone = ({ offer, items }: Extract<View, { s: "done" }>): nu
 
 /** What the page says once all is in: the heading's hidden status, the bar and the notification. */
 export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): string {
+  if (holdsUnsaved(view)) {
+    return t.receive.unsavedTitle;
+  }
   const secrets = secretsAlone(view);
   if (secrets > 0 && view.items?.some((item) => item.label)) {
     return t.receive.bundle.answersTitle;
@@ -75,10 +78,13 @@ export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): 
   return secrets > 0 ? t.secret.doneTitle(secrets) : t.receive.doneTitle;
 }
 
-/** Whether a file that arrived is only in this page's memory, and was never downloaded. */
-export const holdsUnsaved = (view: View): boolean =>
-  view.s === "done" &&
-  view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) === true;
+/** How many files that arrived are only in this page's memory, and were never downloaded. */
+export const unsavedFiles = (view: View): number =>
+  view.s === "done"
+    ? (view.items ?? []).filter((item) => item.kind === "file" && item.blob && !item.saved).length
+    : 0;
+
+export const holdsUnsaved = (view: View): boolean => unsavedFiles(view) > 0;
 
 /** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. */
 export function barOf(t: TransferText, view: View) {
@@ -86,7 +92,7 @@ export function barOf(t: TransferText, view: View) {
   const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
   const words = secret ? t.secret : t.receive;
   const stayOpen = keepOpen(t);
-  const done = view.s === "done";
+  const done = view.s === "done" && !holdsUnsaved(view);
   const waiting =
     view.s === "connecting" || view.s === "receiving" || (view.s === "check" && view.said === true);
   const [main, sub] = ((): [string, string | undefined] => {

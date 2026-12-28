@@ -26,6 +26,7 @@ import {
   type Offer,
   secretsAlone,
   unreadableView,
+  unsavedFiles,
   type View,
 } from "./view.ts";
 
@@ -410,6 +411,7 @@ export function DoneStep({
       item.kind === "text" &&
       t.secret.numbered(texts.indexOf(item) + 1)) ||
     "";
+  const unsaved = unsavedFiles(view);
   const untold = (extra?: string) =>
     view.untold && (
       <Hint id={`${id}-untold`} class={extra}>
@@ -449,6 +451,12 @@ export function DoneStep({
                 </Hint>
               )}
               {untold("m-0")}
+              {/* Keeps its place, hidden, once all are downloaded, so no button moves as it is pressed. */}
+              {view.items.some((item) => item.kind === "file" && item.blob) && (
+                <Hint class={unsaved > 0 ? "m-0" : "invisible m-0"} role="status">
+                  {t.receive.notSaved(unsaved)}
+                </Hint>
+              )}
               {view.items.map((item, i) => {
                 const label = labelOf(item);
                 return (

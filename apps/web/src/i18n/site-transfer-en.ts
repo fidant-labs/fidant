@@ -491,6 +491,11 @@ export const transfer = {
     memoryWarning:
       "This browser keeps everything you receive in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
+    /** Above the Download buttons, while this many files are only in the page's memory. */
+    notSaved: (files: number): string =>
+      files > 1
+        ? `${files} files aren't saved yet. Download them before you close this tab.`
+        : "One file isn't saved yet. Download it before you close this tab.",
     /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
     held: "Shown once you have checked who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
@@ -547,6 +552,8 @@ export const transfer = {
     receivingCaption: (keepOpen: string) =>
       `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",
+    /** In place of doneTitle, until each file held in the page's memory is downloaded. */
+    unsavedTitle: "Received, not saved yet",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
     onceNotice: "This link works once, and only while the sender stays connected.",

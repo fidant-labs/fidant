@@ -29,6 +29,7 @@ import {
   addressFor,
   bundleHash,
   checkDialog,
+  closing,
   type Demo,
   download,
   FILE_OFFER,
@@ -932,4 +933,58 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   }
   // Progress counts the files alone.
   expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);
+});
+
+test("asks before the tab closes until each file held in it is downloaded", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const files = [
+    leaks.watch(canaryFile(canary.fork("first file"), { size: 2048 })),
+    leaks.watch(canaryFile(canary.fork("second file"), { size: 321 })),
+  ];
+  const sender = await demo.open("sender");
+  await sender.goto("/send");
+  await appReady(sender);
+  await sender.getByLabel("Add file").setInputFiles(
+    files.map((file) => ({
+      name: file.name,
+      mimeType: file.mime,
+      buffer: Buffer.from(file.bytes),
+    })),
+  );
+  await continueToLinks(sender);
+  const link = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna"));
+
+  const page = await demo.open("recipient");
+  await page.goto(link);
+  await takeButton(page).click();
+  const downloads = page.getByRole("link", { name: "Download", exact: true });
+  await expect(downloads).toHaveCount(2, { timeout: 60_000 });
+
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    dialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+  const reload = () => page.evaluate(() => setTimeout(() => location.reload()));
+  const notSaved = page.getByText(/ saved yet\. Download /);
+  for (const [i, words] of [
+    "2 files aren't saved yet. Download them before you close this tab.",
+    "One file isn't saved yet. Download it before you close this tab.",
+  ].entries()) {
+    await reload();
+    await expect.poll(() => dialogs.length).toBe(i + 1);
+    await expect(notSaved).toHaveText(words);
+    await expect(barText(page, "Received, not saved yet")).toBeVisible();
+    const saving = page.waitForEvent("download");
+    await downloads.nth(i).click();
+    await (await saving).path();
+  }
+  await expect(notSaved).toBeHidden();
+  await expect(barText(page, "Download complete")).toBeVisible();
+  // Not a real reload: once a question was dismissed, Playwright's Firefox ignores one on any page.
+  expect(await closing(page), "no question once downloaded").toBe(false);
+  expect(dialogs).toEqual(["beforeunload", "beforeunload"]);
 });

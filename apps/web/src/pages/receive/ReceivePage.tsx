@@ -245,16 +245,14 @@ export function ReceivePage({
     return () => onStatus("idle");
   }, [onStatus, status]);
   // A request page waits for its sender too, and its link stops working once the tab goes. Once
-  // done, it still asks while a file it holds in memory was never downloaded (decision 0121 point 6).
+  // done, both ask while a file held in memory was never downloaded (decisions 0121 point 6 and 0243).
   const downloading =
     !preview &&
     (view.s === "receiving" ||
       view.s === "save" ||
+      holdsUnsaved(view) ||
       (request !== undefined &&
-        (view.s === "connecting" ||
-          view.s === "check" ||
-          view.s === "offer" ||
-          holdsUnsaved(view))));
+        (view.s === "connecting" || view.s === "check" || view.s === "offer")));
   useLeaveWarning(downloading);
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
@@ -1020,7 +1018,8 @@ export function ReceivePage({
 
 /**
  * The page's bottom bar, like the send page's: what is happening now, Notify me while the
- * recipient waits, and the Traces button. Green once the file or secret has arrived.
+ * recipient waits, and the Traces button. Green once the file or secret has arrived and no file
+ * is left to download.
  */
 function ReceiveBar({ view, traces, visible }: Omit<LinkPage, "held"> & { visible: boolean }) {
   const { t } = useI18n();

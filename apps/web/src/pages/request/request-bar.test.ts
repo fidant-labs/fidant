@@ -65,7 +65,9 @@ test("one link's bar says what its receive page does, a file not saved yet inclu
     undefined,
     undefined,
   ]);
-  assert.equal(requestBar(en, [done(1)])?.done, true);
+  assert.equal(says([done(1)])?.[0], "Received, not saved yet");
+  assert.equal(requestBar(en, [done(1)])?.done, false);
+  assert.equal(requestBar(en, [done(1, true)])?.done, true);
   // A group's page that receives goes before the one parked for the next sender.
   assert.equal(says([link(1, [waiting, receiving], { group: true })])?.[0], "Downloading…");
   assert.equal(requestBar(en, [link(1, [], { group: true, done: true })]), undefined);

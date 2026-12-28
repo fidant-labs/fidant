@@ -432,6 +432,10 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller allt du tar emot i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
+    notSaved: (files: number) =>
+      files > 1
+        ? `${files} filer är inte sparade än. Ladda ner dem innan du stänger fliken.`
+        : "En fil är inte sparad än. Ladda ner den innan du stänger fliken.",
     held: "Visas när du har kontrollerat vem som skickade det.",
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
@@ -478,6 +482,7 @@ export const transfer: TransferText = {
     receivingCaption: (keepOpen: string) =>
       `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
+    unsavedTitle: "Mottaget, inte sparat än",
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
