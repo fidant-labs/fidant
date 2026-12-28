@@ -23,6 +23,7 @@
 // | receiving (11)                 | declined       | failed, locked | close          |
 // | receiving                      | declined       | waiting    | refuse drop, close |
 // | receiving                      | progress       | receiving  |                    |
+// | receiving                      | end-sent       | (same)     |                    |
 // | receiving                      | receipt-in (12) | (same)    |                    |
 // | receiving                      | receipt(true)  | delivered  | close              |
 // | receiving                      | receipt(false) | failed     | close              |
@@ -136,7 +137,7 @@
 //   joiner.
 // - A drop before delivery returns the recipient to "waiting" with bytesSent
 //   0. Only a drop while receiving also sets `error: INTERRUPTED`, which the
-//   next join clears. The reducer keeps nothing else of it: the next join
+//   next join clears. Of it the reducer keeps only `unsure` and `unconfirmed`: the next join
 //   starts a new transfer, which a recipient that kept part of the file continues from ACCEPT's
 //   offset (see send-file.ts).
 // - A decline marks the recipient "declined", so the sender sees the link was
@@ -348,6 +349,10 @@ export type Recipient = {
   readonly fresh?: boolean;
   /** A part of what a recipient took on this link, on any attempt, ran while the route was unknown or not read yet. */
   readonly unsure?: true;
+  /** All of the file and END went out on the current attempt. */
+  readonly endSent?: true;
+  /** An attempt was lost after `endSent`, so what was sent on this link may have arrived. */
+  readonly unconfirmed?: true;
   /** The recipient's receipt is in, so only the `receipt` that follows it ends the attempt. */
   readonly receiptIn?: true;
   /** The sender's own choice on our relay for the current attempt, when it joined. */
@@ -435,6 +440,8 @@ export type SenderAction =
   /** `resumed`: it continues what an earlier attempt sent. */
   | { type: "accepted"; linkId: string; resumed?: boolean }
   | { type: "progress"; linkId: string; bytesSent: number }
+  /** All of the file and END went out. */
+  | { type: "end-sent"; linkId: string }
   /** The recipient's receipt arrived; the route is read before the `receipt` that says so. */
   | { type: "receipt-in"; linkId: string }
   /** `path`: how the connection ran when the receipt arrived, if that was read; undefined when unknown. */
@@ -826,6 +833,11 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         state: replace(state, { ...current, bytesSent: Math.max(0, action.bytesSent) }),
         effects: [],
       };
+    case "end-sent":
+      if (current.status !== "receiving") {
+        return unchanged;
+      }
+      return { state: replace(state, { ...current, endSent: true }), effects: [] };
     case "receipt-in":
       if (current.status !== "receiving") {
         return unchanged;
@@ -908,7 +920,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     case "declined":
       if (current.status === "receiving") {
         return current.jobKey === undefined
-          ? interrupt(state, current, false)
+          ? interrupt(state, current, false, true)
           : {
               state: replace(state, {
                 ...reset(current, "failed"),
@@ -1070,9 +1082,15 @@ function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
 /**
  * Ends an active attempt whose connection dropped or timed out, unless its receipt is in: back to
  * waiting. With `rejoin`, a recipient whose channel opened and that has no `check` is refused with
- * "turn", which makes its page join again as a new attempt; otherwise with "drop".
+ * "turn", which makes its page join again as a new attempt; otherwise with "drop". `declined`: the
+ * recipient stopped it, so it kept nothing.
  */
-function interrupt(state: SenderState, current: Recipient, rejoin: boolean): SenderUpdate {
+function interrupt(
+  state: SenderState,
+  current: Recipient,
+  rejoin: boolean,
+  declined = false,
+): SenderUpdate {
   if (current.receiptIn) {
     return { state, effects: [] };
   }
@@ -1084,6 +1102,7 @@ function interrupt(state: SenderState, current: Recipient, rejoin: boolean): Sen
       ...failedCheck(current, waiting(current, current.status === "connecting")),
       // Says why the card is back at waiting; the next join clears it.
       ...(current.status === "receiving" && { error: INTERRUPTED }),
+      ...(current.endSent && !declined && { unconfirmed: true }),
     },
     rejoin && opened && !current.check ? "turn" : "drop",
   );
@@ -1154,8 +1173,8 @@ function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
 
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
- * `stalled`, ask, noRelay, noConnect, `read`, `receiptIn` or `fresh`. Its attempt, if any, becomes
- * `ended`. The grant (`relay`), `relayed` and `unsure` stay.
+ * `stalled`, ask, noRelay, noConnect, `read`, `endSent`, `receiptIn` or `fresh`. Its attempt, if any,
+ * becomes `ended`. The grant (`relay`), `relayed`, `unsure` and `unconfirmed` stay.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {
@@ -1172,6 +1191,7 @@ function reset(recipient: Recipient, status: RecipientStatus): Recipient {
     ask: _ask,
     noRelay: _noRelay,
     noConnect: _noConnect,
+    endSent: _endSent,
     receiptIn: _receiptIn,
     ...rest
   } = recipient;

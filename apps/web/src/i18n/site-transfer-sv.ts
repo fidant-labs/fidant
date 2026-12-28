@@ -487,6 +487,8 @@ export const transfer: TransferText = {
       "Öppna bara filer från personer du litar på. Fidant söker inte igenom dem efter virus.",
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
+    untold:
+      "Det här kom fram, men anslutningen bröts innan vi hann meddela avsändaren. På deras sida kan det stå att överföringen avbröts, så berätta för dem att det kom fram. Du behöver inte försöka igen.",
     saveFile: "Spara filen",
     straight: "Det kom direkt från avsändarens enhet",
     doneCaption: "Skickat från avsändarens enhet till din. Krypterat hela vägen.",
@@ -849,6 +851,8 @@ export const transfer: TransferText = {
       delivered: "Levererat till sidan hos den som bad om det",
       declined: "Den som bad om det avböjde.",
       interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
+      unconfirmed:
+        "Överföringen avbröts. Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen. Om deras sida ansluter igen görs ett nytt försök automatiskt.",
       failed: "Det kom inte fram oskadat.",
       unsendable:
         "Hemligheten skickades inte, eftersom dess längd skulle ha synts på den här anslutningen.",

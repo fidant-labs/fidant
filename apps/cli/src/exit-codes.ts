@@ -15,7 +15,7 @@ export const EXIT = {
   declined: 20,
   /** Without the menu, a recipient's transfer failed: a checksum mismatch, unsendable, outdated or other. */
   failed: 21,
-  /** --wait ran out with nobody taking the file or secret; without the menu, on a recipient, and none declined or failed. */
+  /** --wait ran out with nobody taking the file or secret, or after a connection was lost once all of it had gone out; without the menu, on a recipient, and none declined or failed. */
   timeout: 124,
 } as const;
 

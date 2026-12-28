@@ -234,7 +234,10 @@ for (const isTTY of [false, true]) {
     const err = await sent({ paths: [file, file], texts: [SECRET] });
     assertNoSecret(err);
     assert.doesNotMatch(err, /\d+%|\/s/, "no percentage and no speed");
-    assert.match(err, /Nobody took the transfer in time\.\n$/);
+    assert.match(
+      err,
+      /The connection was lost while the transfer was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+    );
   });
 }
 
@@ -252,6 +255,7 @@ test("each ending without the menu has its own exit code (0057)", () => {
     "used-up": 21,
     failed: 21,
     timeout: 124,
+    interrupted: 124,
     taken: 1,
   };
   for (const [outcome, code] of Object.entries(codes)) {
@@ -302,6 +306,7 @@ test("several recipients exit 0 only when all were delivered, else failed > decl
     [["declined"], 20],
     [["failed"], 21],
     [["delivered", "timeout"], 124],
+    [["delivered", "interrupted"], 124],
     [["timeout", "declined"], 20],
     [["declined", "timeout", "delivered"], 20],
     [["failed", "declined", "delivered"], 21],
@@ -408,7 +413,10 @@ for (const isTTY of [false, true]) {
     assert.equal(await run.code, EXIT.declined);
 
     assert.equal(run.out.length, 2, "stdout holds only the two lines");
-    assert.ok(run.err.text.endsWith("Build box: nobody took the file in time.\n"));
+    assert.match(
+      run.err.text,
+      /Build box: the connection was lost while the file was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+    );
     assert.ok(!run.err.text.includes("\r"), "named progress is never one rewritten line");
     assert.doesNotMatch(run.err.text, /^The recipient|^Delivered|^Nobody/m, "no unnamed end line");
     assertNoLinks(run.err.text, run.links);
@@ -1834,7 +1842,10 @@ test("a run that could ask for picks is still about the file, with its progress,
   peer.onClose?.("channel-closed");
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);
-  assert.match(run.err.text, /\n\nNobody took the file in time\.\n$/);
+  assert.match(
+    run.err.text,
+    /\n\nThe connection was lost while the file was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+  );
   assert.ok(run.restored(), "stdin is never touched");
 });
 
@@ -1856,7 +1867,10 @@ test("a run with picks says transfer, shows no progress and ends on no blank lin
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);
   assert.doesNotMatch(run.err.text, /Sent \d|\d+%|Salad|Soup/);
-  assert.match(run.err.text, /[^\n]\nNobody took the transfer in time\.\n$/);
+  assert.match(
+    run.err.text,
+    /[^\n]\nThe connection was lost while the transfer was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+  );
 });
 
 test("picks that don't fit exit 21, with no label, option or pick on a stderr that isn't a terminal", async (t) => {

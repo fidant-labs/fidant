@@ -858,6 +858,28 @@ test("closed fails and locks a connecting request link, and nothing else", () =>
   assert.equal(update(connecting, { type: "closed", linkId: own.linkId }).state, connecting);
 });
 
+test("a file may have arrived only once an attempt that sent its END was lost, and then it stays so", () => {
+  const { state: s0, linkId } = withRecipient();
+  const receiving = (attempt: string): SenderAction[] => [
+    joined(linkId, attempt),
+    { type: "channel-open", linkId },
+    { type: "accepted", linkId },
+    { type: "progress", linkId, bytesSent: 7 },
+  ];
+  const endSent: SenderAction = { type: "end-sent", linkId };
+  const dropped: SenderAction = { type: "dropped", linkId };
+  const unconfirmed = (...actions: SenderAction[]) =>
+    findRecipient(run(s0, ...actions).state, linkId)?.unconfirmed;
+
+  assert.equal(unconfirmed(...receiving(A), dropped), undefined, "END never went out");
+  assert.equal(unconfirmed(...receiving(A), endSent), undefined, "not lost yet");
+  assert.equal(unconfirmed(...receiving(A), endSent, { type: "declined", linkId }), undefined);
+  const lost = [...receiving(A), endSent, dropped];
+  assert.equal(unconfirmed(...lost), true);
+  assert.equal(unconfirmed(...lost, ...receiving(B), dropped), true, "lost before END after it");
+  assert.equal(unconfirmed(...receiving(A), dropped, ...receiving(B), dropped), undefined);
+});
+
 test("a decline while receiving on a recipient link ends the attempt as a drop", () => {
   const { state: s0, linkId } = withRecipient();
   const { state } = run(

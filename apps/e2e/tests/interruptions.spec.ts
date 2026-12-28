@@ -755,6 +755,44 @@ for (const dialog of [false, true]) {
   });
 }
 
+test("a file that is whole when the connection drops is kept, and the page says the sender wasn't told", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+
+  const recipient = await demo.open("recipient");
+  await recipient.context().addInitScript(fakeSavePicker);
+  await recipient.goto(link);
+  await recipient.evaluate(() => {
+    const g = globalThis as { closing?: Promise<void>; finish?: () => void };
+    g.closing = new Promise((resolve) => {
+      g.finish = resolve;
+    });
+    Object.assign(g, { pick: "ok", saved: [] });
+  });
+  const calls = () => recipient.evaluate(() => (globalThis as { saved?: string[] }).saved);
+  await takeButton(recipient).click();
+  await expect.poll(calls).toContain("close");
+
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(
+    recipientRow(sender, name).getByText(`The transfer through ${name}'s link was interrupted.`),
+  ).toBeVisible();
+  await recipient.evaluate(() => (globalThis as { finish?: () => void }).finish?.());
+
+  await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible();
+  await expect(recipient.getByRole("heading", { level: 1 })).toHaveAccessibleDescription(
+    /^This arrived, but the connection was lost before we could tell the sender\./,
+  );
+  await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  expect((await calls())?.at(-1), "neither aborted nor removed").toBe("close");
+});
+
 test("a Try again refused as busy keeps the part, and the next one sends only the rest", async ({
   demo,
   leaks,
