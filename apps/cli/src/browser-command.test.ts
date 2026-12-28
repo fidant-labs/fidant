@@ -188,6 +188,44 @@ test("says it handed the file as soon as the page takes it, not when the page le
   assert.deepEqual(out.slice(-2), [HANDED, LET_GO]);
 });
 
+test("the browser's opener learns that a page took the file when the hold opens, not before or later", {
+  timeout: 5000,
+}, async () => {
+  const hold = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<HandoffEnd>();
+  const opened = Promise.withResolvers<{ url: string; taken: Promise<unknown> }>();
+  const running = runBrowser({
+    path,
+    origin: ORIGIN,
+    waitMs: 5000,
+    open: true,
+    start: async (options) => ({
+      port: 1234,
+      token: "t".repeat(43),
+      taken: hold.promise,
+      done: done.promise,
+      failure: undefined,
+      fileStarted: true,
+      close: () => options.file.close(),
+    }),
+    openUrl: (url, taken) => opened.resolve({ url, taken }),
+    out: () => {},
+    err: () => {},
+  });
+  const { url, taken } = await opened.promise;
+  assert.equal(url, `${ORIGIN}/send/file#local=1234.${"t".repeat(43)}`);
+  let told = false;
+  void taken.then(() => {
+    told = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(told, false);
+  hold.resolve();
+  await taken;
+  done.resolve("handed");
+  assert.equal(await running, 0);
+});
+
 test("a drop after the page took the file says both lines, warns and exits 1", async () => {
   const result = await run(endingWith("dropped"));
   assert.equal(result.code, 1);

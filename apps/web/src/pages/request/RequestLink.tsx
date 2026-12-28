@@ -3,7 +3,7 @@
 // sender with the receive page it holds. The rules are the decisions': the link and the card 0063,
 // 0084 and 0112, the held join 0074, the pin 0084 and 0107, the fingerprint 0084 and 0107, the
 // safety number 0120, taking an answer without a click 0121, group requests 0108, 0116, 0118,
-// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227.
+// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227 and 0236.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
@@ -322,6 +322,9 @@ export function RequestLink({
     ? stopped || (full && paired.length === 0)
     : status === "done" || status === "unsaved";
   const ended = group && done;
+  // A matching fingerprint lets an answer through without the number, so a check cut off says nothing more.
+  const lastCheck =
+    (done || result === "match") && numbers?.lastCheck === "cut" ? undefined : numbers?.lastCheck;
   // The memory each pairing reserves, and the other group cards' files and reservations. A full
   // link parks nothing more.
   const unit = pairingBytes(fields);
@@ -391,6 +394,7 @@ export function RequestLink({
       ended && answers && made && !preview
         ? answerClosed({
             request: made,
+            listed: listed.current,
             signalingUrl: defaultSignalingUrl(),
             relayUrls: namedRelayUrls(),
           })
@@ -498,11 +502,29 @@ export function RequestLink({
             />
           ))}
         {check && (
+          // As on the send page's card: apart from the answer, so a new sender doesn't take it away.
+          <p
+            id={`${id}-warning`}
+            class={`mt-3 mb-0 flex items-center gap-1.5 text-[0.9rem] empty:sr-only ${lastCheck === "differed" ? "text-destructive" : ""}`}
+            role="status"
+          >
+            {lastCheck === "differed" ? (
+              <>
+                <Icon name="alert" />
+                <span>{t.send.check.mismatched}</span>
+              </>
+            ) : (
+              lastCheck && t.send.check.cut
+            )}
+          </p>
+        )}
+        {check && (
           // Always there, so a screen reader hears each answer, and focus has a place after one.
           <p
             data-status={checkId(linkKey)}
+            aria-describedby={lastCheck && `${id}-warning`}
             tabIndex={-1}
-            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
+            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said ? "text-success" : "text-muted-foreground"}`}
             aria-live="polite"
           >
             {numberText}

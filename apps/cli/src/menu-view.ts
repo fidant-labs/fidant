@@ -8,10 +8,10 @@
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
-  CHECK_DIFFERS,
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  checkNote,
   FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
@@ -75,13 +75,26 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
   [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
-  [CHECK_DIFFERS]: "the safety numbers didn't match, so nothing was sent",
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
-  [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
+  [CHECK_EXPIRED]: "the safety number wasn't confirmed in time",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
   [FILE_LOST]: "a file can't be read any more, so this link no longer works",
 });
+/** Under a recipient whose safety number differed, until one matches (decision 0242). */
+const MISMATCHED = [
+  "The safety number was marked as different.",
+  "A digit may have been misheard, or someone may have been in between.",
+];
+/** The same once a check's connection ended first: an ordinary drop looks alike, so no warning. */
+const CUT_OFF = "An earlier connection ended before the safety number was confirmed.";
+
+/** The lines on a recipient's last check, under their row and in the summary. */
+export function checkLines(recipient: Recipient, style: Style): string[] {
+  const note = checkNote(recipient);
+  return note === "differed" ? MISMATCHED.map(style.red) : note === "cut" ? [CUT_OFF] : [];
+}
+
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
  * to upgrade this CLI (install.ts's upgradeHow).
@@ -124,7 +137,7 @@ export function recipientStatus(
       if (recipient.relay) {
         return style.dim("no direct route; waiting for them to connect through the relay");
       }
-      return style.dim("waiting for them to open the link");
+      return style.dim(`waiting for them to open the link${checkNote(recipient) ? " again" : ""}`);
     case "connecting":
       // An attempt with the relay's servers exists only after a stall granted it.
       if (recipient.turn) {
@@ -283,6 +296,7 @@ export function render(input: ViewInput): string[] {
           style,
         ),
       );
+      lines.push(...checkLines(recipient, style).map((line) => `      ${line}`));
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
         lines.push(`      ${style.dim(`This link holds the key to the ${what}. v hides it.`)}`);
