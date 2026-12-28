@@ -395,6 +395,7 @@ export const transfer: TransferText = {
       create: (channel: string) => `Skapa en länk till ${channel}`,
       closed:
         "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
+      posting: (channel: string) => `Postar i ${channel}…`,
       unposted: "Inte postad än",
       waiting: (channel: string) => `Väntar på att någon i ${channel} öppnar den`,
       opened: (channel: string) => `Öppnad i ${channel}`,

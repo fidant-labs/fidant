@@ -450,6 +450,7 @@ export const transfer = {
       create: (channel: string) => `Create a link for ${channel}`,
       closed:
         "Slack takes no more posts from this command, so name each recipient and send them their link.",
+      posting: (channel: string) => `Posting in ${channel}…`,
       unposted: "Not posted yet",
       waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
       opened: (channel: string) => `Opened in ${channel}`,
