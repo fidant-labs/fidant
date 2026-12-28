@@ -49,6 +49,7 @@ import type {
   RefuseReason,
   ServerMessage,
 } from "@fidant/protocol";
+import { ChannelLostError } from "./channel-open.ts";
 import { type Field, UnknownFieldKindError } from "./form.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { createLink, createLinkId } from "./link.ts";
@@ -657,11 +658,15 @@ export function createSenderController(options: SenderControllerOptions): Sender
               dispatch({ type: "outdated", linkId, older: "sender" });
             } else if (!connection.abort.signal.aborted) {
               // A lost channel (it is closing or closed by the time its close event rejects the
-              // send) asks the recipient's page to join again as a new attempt, as the page would
+              // send, or takes no frame) asks the recipient's page to join again as a new attempt, as the page would
               // restart ICE. A protocol failure on an open channel, such as a bad ACCEPT offset,
               // would only repeat on a new attempt: it ends as a plain drop, whose `close` effect
               // closes the peer, which then reports no onClose.
-              const lost = channel.readyState !== "open";
+              const lost = channel.readyState !== "open" || error instanceof ChannelLostError;
+              if (lost) {
+                // The drop below closes the peer, whose own close event then names nothing.
+                emit({ type: "peer-closed", linkId, reason: "channel-closed" });
+              }
               dispatch(lost ? dropped(linkId) : { type: "dropped", linkId });
             }
           },
