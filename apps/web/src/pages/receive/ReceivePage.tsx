@@ -139,6 +139,8 @@ type OneToOneRequest = {
 
 /** A group request (decision 0108) has no pin: each sender's key holds only for its own pairing. */
 type GroupRequest = {
+  /** What the card's receive pages have listed, so an answer sent again isn't listed twice (decision 0235). */
+  listed: Set<string>;
   /**
    * Called with the submission once RECEIPT went out, even if the page stopped meanwhile, since
    * its sender heard "delivered".
@@ -711,6 +713,9 @@ export function ReceivePage({
         } else {
           show(result);
         }
+      },
+      repeated() {
+        onReport?.({ type: "received" });
       },
       arrived(result) {
         onReport?.({ type: "received" });
