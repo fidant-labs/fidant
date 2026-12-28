@@ -41,7 +41,10 @@
 // first onStalled the recipient answers every restart-offer, and from its
 // first rejoined the sender applies a restart-answer whenever an offer of its
 // own waits for one. While a recovery's offer waits, the sender makes no second
-// one; only its restart-answer ends that wait. Both still
+// one; only its restart-answer ends that wait. It sends the same offer again at
+// a rejoined, and once its own new socket took the attempt back, since the offer
+// or its answer may have gone to a socket that died (0256). The recipient's
+// answer to a repeat has the ICE credentials of its first one. Both still
 // refuse another fingerprint. A recovery uses the TURN URLs of the new servers
 // only if this connection had added the relay; otherwise only their STUN URLs.
 // A recipient given relayFromStart (an attempt after a grant) builds its
@@ -310,6 +313,11 @@ export type Peer = {
    * the sender restarts ICE and sends a restart-offer.
    */
   rejoined(iceServers: RTCIceServer[]): void;
+  /**
+   * The sender's new socket took this attempt back. What the old one carried may be lost, so a
+   * recovery's restart-offer that waits for its answer is sent again.
+   */
+  resumed(): void;
   /** How the connection runs right now, from one read; undefined if that can't be read. */
   currentPath(): Promise<OpenPath | undefined>;
   /** Closes the channel and the connection. Safe to call more than once. */
@@ -435,6 +443,10 @@ export const hasTurn = (servers: readonly RTCIceServer[] | undefined): boolean =
     urlsOf(server).some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
   );
 
+function iceUfrag(sdp = ""): string | undefined {
+  return /^a=ice-ufrag:(\S+)/m.exec(sdp)?.[1];
+}
+
 function stunOf(servers: RTCIceServer[]): RTCIceServer[] {
   return servers
     .map((server) => ({ urls: urlsOf(server).filter((url) => url.startsWith("stun:")) }))
@@ -534,8 +546,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /**
    * Sender: a recovery's restart-offer waits for its answer, and only that answer ends the wait.
    * A later rejoined must not make a second offer: the answer would meet fresh credentials.
-   * ponytail: a lost answer leaves this set, so later drops in the attempt end at the deadline;
-   * tag offers and answers with a counter if that matters.
+   * ponytail: the repeat names the addresses this side had when it made the offer; tag offers and
+   * answers with a counter, and make a new one, if a sender that changes network meanwhile matters.
    */
   let recoveryOffered = false;
   /** Runs from the first rejoined of a drop, or from a recipient's straight "failed", until the connection is connected. */
@@ -713,7 +725,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   }
 
   async function addCandidate(candidate: SignalCandidate | null): Promise<void> {
-    const ufrag = /^a=ice-ufrag:(\S+)/m.exec(connection().remoteDescription?.sdp ?? "")?.[1];
+    const ufrag = iceUfrag(connection().remoteDescription?.sdp);
     // A candidate trickled before an ICE restart can arrive after it.
     if (
       candidate !== null &&
@@ -891,7 +903,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         if (answer.fingerprint !== ownFingerprint) {
           throw new PeerError("setup-failed", "the answer names another certificate");
         }
-        // An answer lost in a recovery is left to the deadline.
+        // An answer lost in a recovery is sent again when the offer comes again, or left to the deadline.
         sendSignal({ kind: "restart-answer", sdp: answer.sdp }, !recovers);
         return;
       }
@@ -900,6 +912,11 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           throw new PeerError("bad-signal", "unexpected restart-answer");
         }
         if (recovers) {
+          const ufrag = iceUfrag(payload.sdp);
+          if (ufrag !== undefined && ufrag === iceUfrag(connection().remoteDescription?.sdp)) {
+            // A second answer to an offer sent twice, already applied: the next offer's has new credentials.
+            return;
+          }
           recoveryOffered = false;
           if (connection().signalingState !== "have-local-offer") {
             return;
@@ -1046,8 +1063,28 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   }
 
   /**
+   * Sends the recovery's restart-offer that waits for its answer again, if one does: the same one,
+   * with the candidates found since, because its answer may be on its way.
+   */
+  function repeatOffer(): void {
+    const sdp = connection().localDescription?.sdp;
+    if (recoveryOffered && sdp) {
+      sendSignal({ kind: "restart-offer", sdp }, false);
+    }
+  }
+
+  function resumed(): void {
+    incoming = incoming.then(() => {
+      if (!closed) {
+        repeatOffer();
+      }
+    });
+  }
+
+  /**
    * In order with the relayed signals, like fallBackToRelay. The sender makes one offer per
-   * recovery step: a rejoined while its offer waits for the answer only updates the servers.
+   * recovery step: a rejoined while its offer waits for the answer updates the servers and sends
+   * the same offer again.
    */
   function rejoined(iceServers: RTCIceServer[]): void {
     incoming = incoming
@@ -1068,8 +1105,11 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         } catch {
           // The restart runs with the servers the connection has.
         }
-        if (side === "r" || recoveryOffered) {
-          // An offer already waits; a lost one or its answer is left to the deadline.
+        if (side === "r") {
+          return;
+        }
+        if (recoveryOffered) {
+          repeatOffer();
           return;
         }
         try {
@@ -1078,7 +1118,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           // An old browser: the deadline ends it unless the route comes back by itself.
           return;
         }
-        // An offer lost here is left to the deadline.
+        // An offer lost here is sent again at the next rejoined, or left to the deadline.
         await sendRestartOffer(false);
         recoveryOffered = true;
       })
@@ -1273,6 +1313,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return check;
     },
     rejoined,
+    resumed,
     currentPath,
     close() {
       if (!closed) {
