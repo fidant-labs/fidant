@@ -896,6 +896,49 @@ export function breakableSender() {
 }
 
 /**
+ * Runs in the page through addInitScript, so it may use nothing from this module. Loses the first
+ * RECEIPT the page sends or gets, and then the connection it was on, and sets `receiptLost`.
+ */
+export function loseReceipt() {
+  const g = globalThis as { receiptLost?: boolean };
+  const RECEIPT = 17;
+  const loses = (frame: unknown, peer: RTCPeerConnection) => {
+    const bytes = frame instanceof ArrayBuffer ? new Uint8Array(frame) : (frame as Uint8Array);
+    if (g.receiptLost || bytes[1] !== RECEIPT) {
+      return false;
+    }
+    g.receiptLost = true;
+    setTimeout(() => peer.close());
+    return true;
+  };
+  const peers = new WeakMap<RTCDataChannel, RTCPeerConnection>();
+  const Native = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = class extends Native {
+    constructor(config?: RTCConfiguration) {
+      super(config);
+      this.addEventListener("datachannel", ({ channel }) => peers.set(channel, this));
+    }
+    override createDataChannel(...args: Parameters<RTCPeerConnection["createDataChannel"]>) {
+      const channel = super.createDataChannel(...args);
+      peers.set(channel, this);
+      // Added first, so it runs before the page's own.
+      channel.addEventListener("message", (event) => {
+        if (loses(event.data, this)) {
+          event.stopImmediatePropagation();
+        }
+      });
+      return channel;
+    }
+  };
+  const send = RTCDataChannel.prototype.send;
+  RTCDataChannel.prototype.send = function (this: RTCDataChannel, ...args: unknown[]) {
+    if (!loses(args[0], peers.get(this) as RTCPeerConnection)) {
+      Reflect.apply(send, this, args);
+    }
+  } as RTCDataChannel["send"];
+}
+
+/**
  * Runs in the page through addInitScript, so it may use nothing from this module. Simulates a route
  * that drops under an open peer connection (decision 0031) without touching the network:
  * `dropRoute()` makes every peer report "disconnected" and queues what its channels send, until
