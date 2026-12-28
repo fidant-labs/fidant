@@ -12,6 +12,9 @@ import type { TraceLog } from "../../lib/trace-log.ts";
 /** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
 export type ProblemKey = keyof Messages["receive"]["problems"];
 
+/** Problems of the link itself: whoever received what was sent sees them too, on opening it again. */
+const LINK_PROBLEMS: ReadonlySet<ProblemKey> = new Set(["unknown", "unbound", "used", "busy"]);
+
 /** `bundle`: a file or a secret sent as a bundle, offered before its list of items arrives (decision 0111). */
 export type Offer = FileOffer & { text: boolean; bundle?: true };
 
@@ -80,9 +83,6 @@ export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): 
 export const holdsUnsaved = (view: View): boolean =>
   view.s === "done" &&
   view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) === true;
-
-/** Problems of the link itself: whoever received what was sent sees them too, on opening it again. */
-const LINK_PROBLEMS: ReadonlySet<ProblemKey> = new Set(["unknown", "unbound", "used", "busy"]);
 
 /** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. */
 export function barOf(t: TransferText, view: View) {
