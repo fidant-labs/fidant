@@ -437,6 +437,14 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
   recipients = asking("a2");
   given[0]?.onChange?.({ recipients });
   assert.equal(bells(), 2);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Select it and press r/);
+
+  // The recipient leaves, so r does nothing: the notice that named it goes.
+  recipients = recipients.map(({ ask: _, ...r }) => r);
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.doesNotMatch(fake.screen.at(-1) ?? "", /press r/);
 
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);
@@ -573,9 +581,17 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   given[0]?.onCheckNumber?.("id-Anna", "551 872");
   assert.ok(fake.screen.at(-1)?.includes("Anna's safety number is on their row. Compare it"));
 
-  // The attempts end: neither number shows again, and the summary holds no digits.
+  // Erik's attempt ends, and the notice is about Anna's number, which still asks.
+  recipients = recipients.map((r) => (r.name === "Erik" ? { ...r, status: "waiting" } : r));
+  given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(fake.screen.at(-1) ?? "", /Anna's safety number is on their row/);
+
+  // Both have ended: neither number shows again, nothing asks for y or n, and the summary holds no digits.
   recipients = recipients.map((r) => ({ ...r, status: "waiting" }));
   given[0]?.onChange?.({ recipients });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.doesNotMatch(fake.screen.at(-1) ?? "", /press y|y matches/);
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);
   screen = fake.screen.join("");

@@ -168,6 +168,12 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   const asked = new Map<string, string>();
   /** Each link's safety number while its row is checking, and whether the sender said y. */
   const numbers = new Map<string, { number: string; said: boolean; at: number }>();
+  /** The notice that last asked for y, n or r, and whether its link still takes that key. */
+  let question: { notice: string; stands: () => boolean } | undefined;
+  const askFor = (notice: string, stands: () => boolean) => {
+    question = { notice, stands };
+    menu = { ...menu, notice };
+  };
   /** Why the menu ended early, written to stderr once the terminal is restored. */
   let failure: string | undefined;
   let finish: (code: number) => void = () => {};
@@ -253,10 +259,10 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
           recipient?.lastCheck === "differed"
             ? " The number was marked as different before. Someone may be in between, so check every digit."
             : "";
-        menu = {
-          ...menu,
-          notice: `${recipient?.name ?? "A recipient"}'s safety number is on their row.${before} Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.`,
-        };
+        askFor(
+          `${recipient?.name ?? "A recipient"}'s safety number is on their row.${before} Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.`,
+          () => numbers.has(linkId),
+        );
         if (!restored) {
           stdout.write("\x07");
         }
@@ -272,6 +278,10 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
           }
         }
         noticeAsks(state);
+        if (question && menu.notice === question.notice && !question.stands()) {
+          const { notice: _, ...rest } = menu;
+          menu = rest;
+        }
         if (allDelivered(state)) {
           menu = { ...menu, notice: `Every recipient has the ${what}. a adds another, q quits.` };
         }
@@ -286,10 +296,10 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         asked.delete(recipient.linkId);
       } else if (asked.get(recipient.linkId) !== recipient.ask) {
         asked.set(recipient.linkId, recipient.ask);
-        menu = {
-          ...menu,
-          notice: `${recipient.name}'s link couldn't connect directly. Select it and press r to allow our relay.`,
-        };
+        askFor(
+          `${recipient.name}'s link couldn't connect directly. Select it and press r to allow our relay.`,
+          () => asked.has(recipient.linkId),
+        );
         if (!restored) {
           stdout.write("\x07");
         }
