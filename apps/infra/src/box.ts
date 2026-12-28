@@ -94,6 +94,8 @@ export class BoxStack extends Stack {
     }));
     const poolBytes = boxAllowanceBytes * capBoxes.length;
 
+    const stateParameter = "fidant/relay-cap";
+
     const fn = new lambda.Function(this, "RelayCap", {
       runtime: lambda.Runtime.NODEJS_24_X,
       handler: "index.handler",
@@ -119,6 +121,7 @@ export class BoxStack extends Stack {
         USD_PER_GB: String(overageUsdPerGb),
         RELAYS: JSON.stringify(relays.map((relay) => relay.id)),
         STATUS_URL: `https://${signalName(signals[0]?.id ?? "")}/relay-status`,
+        STATE_PARAMETER: `/${stateParameter}`,
       },
     });
     (fn.role?.node.defaultChild as iam.CfnRole).roleName = relayCapRoleName;
@@ -142,7 +145,7 @@ export class BoxStack extends Stack {
           this.formatArn({
             service: "ssm",
             resource: "parameter",
-            resourceName: "fidant/relay-cap",
+            resourceName: stateParameter,
           }),
         ],
       }),

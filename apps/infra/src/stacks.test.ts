@@ -2290,6 +2290,7 @@ test("the relay cap checks the relay box's traffic every 5 minutes", () => {
     "BOXES",
     "BUDGET_USD",
     "RELAYS",
+    "STATE_PARAMETER",
     "STATUS_URL",
     "USD_PER_GB",
   ]);
@@ -2298,6 +2299,7 @@ test("the relay cap checks the relay box's traffic every 5 minutes", () => {
   assert.equal(variables.USD_PER_GB, "0.09");
   assert.equal(variables.RELAYS, '["sto"]');
   assert.equal(variables.STATUS_URL, "https://sto.signal.fidant.se/relay-status");
+  assert.equal(variables.STATE_PARAMETER, "/fidant/relay-cap");
   assert.deepEqual(sdkCall(variables.BOXES), [
     {
       box: `{Ref:${relayId}}`,
@@ -3195,7 +3197,7 @@ test("the mail pause turns off sending for fidant-mail and nothing else", async 
   assert.deepEqual(sent, [{ ConfigurationSetName: "fidant-mail", SendingEnabled: false }]);
 });
 
-test("the cap's box listing follows the next page token across pages", () => {
+test("the cap's handler keeps its state in STATE_PARAMETER and lists the boxes across pages", () => {
   const folder = new URL("./relay-cap/", import.meta.url);
   const asset = mkdtempSync(join(tmpdir(), "relay-cap-"));
   try {
@@ -3217,10 +3219,12 @@ export class LightsailClient {
   }
 }`;
     const ssm = `
-export class GetParameterCommand {}
-export class PutParameterCommand {}
+export const names = [];
+export class GetParameterCommand { constructor(input) { this.input = input; } }
+export class PutParameterCommand { constructor(input) { this.input = input; } }
 export class SSMClient {
   async send(command) {
+    names.push(command.input.Name);
     if (command instanceof GetParameterCommand) throw Object.assign(new Error("none"), { name: "ParameterNotFound" });
     return {};
   }
@@ -3242,11 +3246,13 @@ globalThis.fetch = async () => { throw new Error("offline"); };
 Object.assign(process.env, {
   BOXES: JSON.stringify([{ box: "fidant-relay-sto-a", openPorts: [{ fromPort: 1, toPort: 1, protocol: "tcp" }], cappedPorts: [{ fromPort: 1, toPort: 1, protocol: "tcp" }] }]),
   ALLOWANCE_BYTES: "1000", BUDGET_USD: "1", USD_PER_GB: "1", RELAYS: '["sto"]', STATUS_URL: "https://example.test/status",
+  STATE_PARAMETER: "/test/state",
 });
 const { handler } = await import("./index.mjs");
 const { requests } = await import("@aws-sdk/client-lightsail");
+const { names } = await import("@aws-sdk/client-ssm");
 await handler();
-process.stdout.write(JSON.stringify({ requests, lines }));`;
+process.stdout.write(JSON.stringify({ requests, names, lines }));`;
     const run = spawnSync(
       process.execPath,
       ["--no-experimental-detect-module", "--input-type=module", "-e", script],
@@ -3258,6 +3264,7 @@ process.stdout.write(JSON.stringify({ requests, lines }));`;
       [undefined, "page-2"].map((token) => token ?? null),
       run.stderr,
     );
+    assert.deepEqual(out.names, ["/test/state", "/test/state"]);
     const counts = (out.lines as string[])
       .map((line) => JSON.parse(line))
       .filter((line) => "RelayBoxes" in line)
@@ -3300,7 +3307,7 @@ test("the cap's Lambda code loads the way Lambda loads it: no package.json, no s
         "-e",
         "const { handler } = await import('./index.mjs'); console.log(typeof handler);",
       ],
-      { cwd: asset, encoding: "utf8" },
+      { cwd: asset, encoding: "utf8", env: { ...process.env, STATE_PARAMETER: "/test/state" } },
     );
     assert.equal(loaded.stdout.trim(), "function", loaded.stderr);
   } finally {

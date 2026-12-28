@@ -121,7 +121,7 @@ function boxList(json: string): BoxPorts[] {
   return value.map(({ box, openPorts, cappedPorts }) => ({ box, openPorts, cappedPorts }));
 }
 
-function required(env: Record<string, string | undefined>, name: string): string {
+export function required(env: Record<string, string | undefined>, name: string): string {
   const value = env[name];
   if (!value) {
     throw new Error(`${name} is not set`);
