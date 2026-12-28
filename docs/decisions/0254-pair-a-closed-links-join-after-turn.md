@@ -5,7 +5,7 @@
 - Linear: FID-1068
 - Features: request, signaling, cli, recovery
 
-This record amends 0118 (`0118-concurrent-group-senders.md`), which stays Accepted, in when the server pairs a parked `join` after a refusal with `turn`. It changes nothing in what counts as a leak: no message, field or log event changes, and the server learns nothing new.
+This record amends 0118 (`0118-concurrent-group-senders.md`) and 0218 (`0218-line-up-a-group-links-senders.md`), which keep their status, in when the server pairs a parked `join` after a refusal with `turn`. It changes nothing in what counts as a leak: no message, field or log event changes, and the server learns nothing new.
 
 ## Context
 
@@ -22,15 +22,16 @@ This record amends 0118 (`0118-concurrent-group-senders.md`), which stays Accept
 
 ## Decision
 
-After a refusal with `turn`, the server pairs the freed sender at once with a parked `join` that carries `closed`, as after any other refusal. Any other parked `join` still waits as 0118 says.
+When a sender refuses a `join` with `group` with `turn`, the server pairs it at once with a parked `join` that carries `closed`, as after any other refusal. In every other case the parked `join` still waits as 0118 says. That includes a `closed` one on a link for one person: only a group's page sends `closed`, so there it comes from someone else.
 
 ### What it amends
 
-- 0118, point 2, "A refusal with `turn` (0036) is the exception": the same, except when the parked `join` carries `closed` (0254).
+- 0118, point 2, "A refusal with `turn` (0036) is the exception": the same, except when the refused `join` had `group` and the parked one carries `closed` (0254).
+- 0218, point 3, "The sender that just allowed our relay goes first, so the page's new `join` comes back to it" and "The parked `join` still leaves it alone for `takeoverMs`": the same, with that exception. There the sender goes last, as after any other refusal, and the parked `join` takes it (0254).
 
 ## Consequences
 
 - It works with the pages and CLIs that are out already, since only the server changes.
-- Someone with the link can park a `join` with `closed` on a link that still collects, and take a sender that was waiting for its own recipient. They could already take it with a new `join` right after the refusal, and any new sender with a parked one (0227 point 3). They can't make a sender believe anything.
+- On a group link that still collects, anyone who knows its ID can park a `join` with `closed` while every sender has a recipient, and then gets each sender that refuses with `turn`, ahead of the recipient that would join again. Before, they had to send a new `join` in the moment between the refusal and that recipient's. They can hold the sender up this way, as they already can any new sender with a parked `join` (0118, 0227 point 3). They can't make it hear that the link has closed: that takes the requester's private key or the sender's own (0227 point 2). A link for one person isn't open to this.
 - On a group link that still collects, `fidant submit` still waits the 30 s after a lost receipt before it sends its submission again: there the parked `join` can't be told from one that another recipient of the page will need.
-- Checks: `apps/server/src/signaling.test.ts`, "pairs a closed group link's join with its sender when it came just before the sender's refusal with turn", and `apps/e2e/tests/request.spec.ts`, "fidant submit whose receipt was lost hears from the closed link that its file, text and pick are there".
+- Checks: `apps/server/src/signaling.test.ts`, "pairs a closed group link's join with its sender when it came just before the sender's refusal with turn", "a parked join with closed doesn't take a sender from the recipient of a link for one person" and "a closed group link's join leaves alone a sender whose wait after turn still runs", and `apps/e2e/tests/request.spec.ts`, "fidant submit whose receipt was lost hears from the closed link that its file, text and pick are there".
