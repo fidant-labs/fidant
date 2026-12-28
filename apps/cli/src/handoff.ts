@@ -12,8 +12,8 @@
 // CLI with GET /drop and the session token (decision 0052). The CLI then cuts an open
 // hold and every range still on its way, answers an empty 204 and ends the handoff as "dropped".
 //
-// The token in the address works once (decision 0042): other users of the
-// machine can read it in the process list. A second use of it means someone
+// The token in the address works once (decision 0042): on Windows other users of the
+// machine may read it in the process list (decision 0234). A second use of it means someone
 // else traded it, so the CLI stops. A request is answered only with the
 // page's origin, this server's own Host (against DNS rebinding) and the right
 // token. The server stops after a few wrong or missing tokens.
@@ -246,7 +246,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       }
       if (session) {
         // The address token was traded before: by this page, which never trades twice, or by
-        // someone who read it in the process list. Either way the file may not be safe, so the
+        // someone else who got hold of it. Either way the file may not be safe, so the
         // CLI stops, cutting a hold and the ranges under way.
         answer(res, 403);
         return end("reused");

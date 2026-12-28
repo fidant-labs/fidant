@@ -25,7 +25,7 @@ test("a usage error prints the command's usage lines, not its options", async ()
     [["send", ...Array<string>(11).fill("a")], /send at most 10 items at once/, "fidant send"],
     [["send", "--secret", ...Array<string>(10).fill("a")], /send at most 10 items/, "fidant send"],
     [["send"], /name the file to send/, "fidant send"],
-    [["--nonsense", main], /Unknown option '--nonsense'/, "fidant"],
+    [["--nonsense", main], /argument 1 after "fidant" isn't an option/, "fidant"],
     [["submit"], /name the request link/, "fidant submit"],
     [["browser", "a", "b"], /name one file/, "fidant browser"],
   ] as const) {
@@ -115,9 +115,9 @@ test("the removed answer command and --answer and --browser options are refused 
   for (const [args, problem] of [
     // answer is no command now, so it reads as a file, and nothing is sent without --print-links.
     [["answer", url, main], /add --print-links/],
-    [["--answer", url, main], /Unknown option '--answer'/],
-    [["--browser", "--no-open", main], /Unknown option '--browser'/],
-    [["send", "--browser", main], /Unknown option '--browser'/],
+    [["--answer", url, main], /argument 1 after "fidant" isn't an option/],
+    [["--browser", "--no-open", main], /argument 1 after "fidant" isn't an option/],
+    [["send", "--browser", main], /argument 2 after "fidant" isn't an option/],
   ] as const) {
     const result = await run([...args, ...UNREACHABLE]);
     assert.equal(result.code, EXIT.usage, args.join(" "));
@@ -142,7 +142,7 @@ test("--no-open without fidant browser is refused before the server is checked",
 
 test("an unknown option or a bad --origin exits with the usage code", async () => {
   for (const [args, problem] of [
-    [["--nonsense", main], /Unknown option '--nonsense'/],
+    [["--nonsense", main], /argument 1 after "fidant" isn't an option/],
     [["-y", "--origin", "http://fidant.se", main], /--origin must be an https:\/\/ origin/],
   ] as const) {
     const result = await run([...args]);
