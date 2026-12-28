@@ -20,6 +20,10 @@ export type BarLink = {
   pages: readonly LinkPage[];
 };
 
+/** Whether the link still needs the tab: it isn't done, and no Decline has ended its wait (decision 0247). */
+export const waits = ({ done, pages }: BarLink): boolean =>
+  !done && !pages.some(({ view }) => view.s === "declined");
+
 /** What a link may need the person for, the most pressing first: each gives the bar's words, or undefined. */
 const NEEDS: readonly ((t: TransferText, link: BarLink) => string | undefined)[] = [
   (t, { compare }) => (compare ? t.receive.bar.check : undefined),
@@ -73,7 +77,7 @@ export function requestBar(t: TransferText, links: readonly BarLink[]) {
   const checked = links.some(({ group }) => group) ? undefined : t.receive.bar.checked;
   return {
     main: first?.main ?? (done ? t.request.bar.done : counted),
-    sub: first ? counted : done ? checked : keepOpen(t),
+    sub: first ? counted : done ? checked : links.some(waits) ? keepOpen(t) : undefined,
     done,
     waiting: !first && bars.flat().some(({ waiting }) => waiting),
     progress: gone.reduce((sum, each) => sum + each, 0) / links.length,

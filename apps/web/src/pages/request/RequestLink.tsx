@@ -302,17 +302,25 @@ export function RequestLink({
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
+  // Each names only what is on the card: an attempt that ended says itself what to press.
+  const differed =
+    view?.s === "declined" || view?.s === "refused" || view?.s === "failed"
+      ? ""
+      : comparable
+        ? `${result === "match" ? a.number.differedMatch : a.number.differed} ${view?.s === "offer" ? a.number.compareOrDecline : a.number.compareAgain}`
+        : a.number.differedGone;
   const numberText =
     mine?.said === true
       ? a.number.matched
       : (late ??
-        (mine?.said === false
-          ? result === "match" && comparable
-            ? `${a.number.differedMatch} ${view?.s === "offer" ? a.number.compareOrDecline : a.number.compareAgain}`
-            : a.number.differed
-          : mine?.number !== undefined
-            ? a.number.unanswered
-            : ""));
+        (mine?.said === false ? differed : mine?.number !== undefined ? a.number.unanswered : ""));
+
+  // "Wait for a new sender" clears the pin: a sender that differed and comes back is asked about anew.
+  useEffect(() => {
+    if (!preview && senderKey === undefined && numbers?.said === false) {
+      onCompare(linkKey);
+    }
+  }, [senderKey]);
 
   // Before the receive page's own effects, in which it takes what the answer lets through.
   useLayoutEffect(() => {

@@ -717,7 +717,9 @@ export const transfer: TransferText = {
         `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
-      differed: "Det de skickar hålls kvar. Avböj det, eller vänta på en ny avsändare.",
+      differed: "Det de skickar hålls kvar.",
+      differedGone:
+        "Om den avsändaren kommer tillbaka hålls det de skickar kvar. Om någon annan ansluter väljer du här om de ska släppas in.",
       differedMatch:
         "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig, så det här hålls kvar.",
       compareAgain: "Tryck på Jämför nummer för att jämföra igen.",
@@ -729,6 +731,8 @@ export const transfer: TransferText = {
         "Prata med avsändaren, som kan se det som levererat. Ta sedan bort den här länken och gör en ny.",
       differedSaved: "Om du har sparat en fil från det, öppna den inte än.",
     },
+    declinedBody:
+      "Länken väntar inte på någon nu. Om du väntar på en ny avsändare kan alla som har länken svara, även den du tackade nej till.",
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",
     bar: {

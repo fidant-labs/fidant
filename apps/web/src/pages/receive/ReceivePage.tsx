@@ -994,7 +994,13 @@ export function ReceivePage({
       body = <DoneStep {...file} view={view} holdFile={holdFile} setView={setView} />;
       break;
     case "declined":
-      body = <DeclinedStep heading={Heading} onShowAgain={startAgain} />;
+      body = (
+        <DeclinedStep
+          heading={Heading}
+          onShowAgain={startAgain}
+          onWaitAgain={request && onWaitAgain}
+        />
+      );
       break;
     case "failed":
       body = (

@@ -4,7 +4,7 @@ import { transfer as en, type TransferText } from "../../i18n/site-transfer-en.t
 import { transfer as sv } from "../../i18n/site-transfer-sv.ts";
 import { createTraceLog, record } from "../../lib/trace-log.ts";
 import type { View } from "../receive/view.ts";
-import { type BarLink, linkTraces, requestBar } from "./request-bar.ts";
+import { type BarLink, linkTraces, requestBar, waits } from "./request-bar.ts";
 
 const offer = { from: "", name: "x", type: "", size: 100, text: false };
 const waiting: View = { s: "connecting", waiting: true };
@@ -121,8 +121,16 @@ test("the first link in the list with the same need is named, with what it needs
     assert.deepEqual(says(links, sv), [swedish, "Person 2", "0 av 3 länkar klara"]);
     assert.equal(requestBar(en, links)?.waiting, false);
   }
-  // The person declined it, so nothing asks for them.
-  assert.equal(says([link(1, [waiting]), link(2, [{ s: "declined" }])])?.[1], undefined);
+  // The person declined it, so nothing asks for them, and only a link that waits needs the tab.
+  const declined = link(2, [{ s: "declined" }]);
+  assert.deepEqual(says([link(1, [waiting]), declined])?.slice(1), [
+    undefined,
+    "Keep the tab open",
+  ]);
+  assert.deepEqual(says([done(1, true), declined])?.slice(1), [undefined, undefined]);
+  assert.equal(waits(link(1, [])), true);
+  assert.equal(waits(declined), false);
+  assert.equal(waits(done(1)), false);
 });
 
 test("a safety number goes first, then an offer, a file to save and a failure, in any order", () => {

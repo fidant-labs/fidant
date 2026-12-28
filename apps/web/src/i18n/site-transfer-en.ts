@@ -804,7 +804,10 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
-      differed: "What they send stays held. Decline it, or wait for a new sender.",
+      differed: "What they send stays held.",
+      /** Once that sender's connection has ended. */
+      differedGone:
+        "If that sender comes back, what they send stays held. If someone else connects, you choose here whether to let them in.",
       /** The typed key fingerprint matches (decision 0245). */
       differedMatch:
         "The key fingerprint matches, but you said that the safety number differs, so this stays held.",
@@ -819,6 +822,8 @@ export const transfer = {
         "Talk to the sender, who may see it as delivered, then remove this link and make a new one.",
       differedSaved: "If you saved a file from it, don't open it yet.",
     },
+    declinedBody:
+      "This link isn't waiting for anyone now. If you wait for a new sender, anyone who has the link can answer, the person you declined too.",
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
     /** The bottom bar with two or more links. No-break spaces keep the two numbers on one line. */

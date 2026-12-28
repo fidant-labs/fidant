@@ -53,7 +53,7 @@ import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from ".
 import { answering, MAX_REQUEST_LINKS, TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
-import { type BarLink, linkTraces, requestBar } from "./request-bar.ts";
+import { type BarLink, linkTraces, requestBar, waits } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -458,6 +458,7 @@ export function RequestPage({
     };
   });
   const bar = requestBar(t, barLinks);
+  const waiting = barLinks.filter(waits);
   const asks = bar?.link;
   const barSub = asks ? (
     <>
@@ -660,9 +661,11 @@ export function RequestPage({
               </p>
             </StepActions>
           ) : (
-            <Hint class="mt-3 mb-0">
-              {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
-            </Hint>
+            waiting.length > 0 && (
+              <Hint class="mt-3 mb-0">
+                {waiting.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
+              </Hint>
+            )
           )}
         </Step>
       )}
