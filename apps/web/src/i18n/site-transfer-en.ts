@@ -920,7 +920,7 @@ export const transfer = {
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */
     groupNote:
-      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. Several people can submit at once. If many do, yours goes through when one of them is done.",
+      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files, or less if the person who asked set a lower limit. Several people can submit at once. If many do, yours goes through when one of them is done.",
     submit: "Submit",
     statusHeading: "Your submission",
     /** The page's bar says what to keep open meanwhile (`send.keepOpen`). */
@@ -953,21 +953,26 @@ export const transfer = {
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
-      /** The requester's page stopped the submission after accepting it (decision 0125). */
+      /** The requester's side stopped the submission after accepting it, which doesn't say why (decisions 0125 and 0222). */
       tooSlow:
-        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived, most likely because it took too long. Nothing was delivered.",
+      /** The same for a submission that holds a file, which can also be too large. */
+      tooSlowOrBig:
+        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take. Nothing was delivered.",
       /** The requester's page proved that its group link takes no more (decision 0227). */
       closed: "This link has closed. The person who asked takes no more submissions on it.",
       /** After `closed`, once something was submitted. */
       closedUnconfirmed: "Yours wasn't confirmed as received.",
       /** Last, after either. */
       closedNext: "Ask them for a new link if you still need to submit.",
-      /** What happens after one of those four ends, unless the link is used up. */
+      /** What happens after one of those five ends, unless the link is used up. */
       next: {
         declined: "If they wait for a submission on this link again, it is offered again.",
         failed: "It is tried again when the requester's page reconnects.",
         unsendable: "It is tried again when the requester's page reconnects.",
         tooSlow: "Remove it, then try again.",
+        tooSlowOrBig:
+          "If the files may be too large, ask how much they take. Otherwise, remove it and try again.",
       },
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>

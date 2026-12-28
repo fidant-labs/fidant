@@ -142,7 +142,7 @@ export function SubmissionCard({
   const { closed: said, closedUnconfirmed, closedNext } = t.submit.status;
   const problem = closed
     ? `${said} ${closedUnconfirmed} ${closedNext}`
-    : problemOf(recipient, t.submit, usedUp);
+    : problemOf(recipient, t.submit, usedUp, size > 0);
   const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
   const straight = recipient !== undefined && wentStraight(recipient);
@@ -181,7 +181,7 @@ export function SubmissionCard({
         ) : (
           status === "declined" && <Icon name="declined" />
         )}
-        <span>
+        <span class="whitespace-pre-line">
           {straight ? t.send.straight.status : (problem ?? statusOf(recipient, t.submit, usedUp))}
         </span>
       </p>

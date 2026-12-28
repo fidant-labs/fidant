@@ -14,6 +14,7 @@
 // the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
 // one. Progress and sizes are hidden once a pick or a typed text is in the answer.
 
+import { stat } from "node:fs/promises";
 import { OWN_FINGERPRINT_LABEL, type RequestTarget } from "@fidant/transfer/request";
 import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
@@ -55,9 +56,9 @@ export const UNFILLABLE = "Nothing was sent.";
 /** The end line when the request's side connected as often as one run allows (0127 point 7). */
 const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} times, so this run makes no more. Run fidant submit again to retry.`;
 
-/** The end line when the request's page stopped the submission after accepting it (0125). */
-const TOO_SLOW =
-  "The requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.";
+/** The end line when the request's side stopped the submission after accepting it (0125). Only one with `files` can be too large (0222). */
+const tooSlow = (files: boolean) =>
+  `The requester's side stopped the submission before all of it had arrived${files ? ": it took too long, or the files are larger than they take. If the files may be too large, ask how much they take. Otherwise, run" : ", most likely because it took too long. Run"} fidant submit again to retry.`;
 
 /** The end line when the request's page proved that its link has closed (0227). */
 const CLOSED =
@@ -421,7 +422,12 @@ export async function runSend(
   }
   // One unnamed link gives exactly one result.
   const outcome = results[0]?.outcome ?? "failed";
-  log(messageFor(outcome, what(), upgrade(), results[0]?.straight));
+  // As the submit page: empty files alone can't be too large. A file that is gone counts as not empty.
+  let files = false;
+  for (const path of paths) {
+    files ||= (await stat(path).catch(() => undefined))?.size !== 0;
+  }
+  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, files));
   return exitCodeFor(outcome);
 }
 
@@ -436,6 +442,7 @@ export function messageFor(
   what: string,
   upgrade: string,
   straight = false,
+  files = false,
 ): string {
   switch (outcome) {
     case "delivered":
@@ -459,7 +466,7 @@ export function messageFor(
     case "used-up":
       return USED_UP;
     case "too-slow":
-      return TOO_SLOW;
+      return tooSlow(files);
     case "closed":
       return CLOSED;
     case "outdated":
@@ -500,7 +507,7 @@ export function namedMessageFor(
     case "used-up":
       return USED_UP;
     case "too-slow":
-      return TOO_SLOW;
+      return tooSlow(false);
     case "closed":
       return CLOSED;
     case "outdated":

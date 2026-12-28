@@ -29,13 +29,15 @@ const cases = [
   ["failed", (u: boolean) => problemOf(failed(CHECKSUM_MISMATCH), t, u)],
   ["unsendable", (u: boolean) => problemOf(failed(TOO_SMALL_FOR_TEXT), t, u)],
   ["tooSlow", (u: boolean) => problemOf(failed(TOO_SLOW), t, u)],
+  ["tooSlowOrBig", (u: boolean) => problemOf(failed(TOO_SLOW), t, u, true)],
 ] as const;
 
 for (const [key, said] of cases) {
   test(`${key} keeps its retry sentence unless the link is used up`, () => {
-    const ended = t.status[key];
-    assert.equal(said(false), `${ended} ${t.status.next[key]}`);
-    assert.equal(said(true), `${ended} ${t.status.usedUp(CHECK_ATTEMPTS)}`);
+    // Its advice about the files' size starts a line of its own.
+    const ended = `${t.status[key]}${key === "tooSlowOrBig" ? "\n" : " "}`;
+    assert.equal(said(false), `${ended}${t.status.next[key]}`);
+    assert.equal(said(true), `${ended}${t.status.usedUp(CHECK_ATTEMPTS)}`);
   });
 }
 

@@ -1,7 +1,7 @@
 // Collects a group's submissions on one request link (fidant request --group, 0128): one receiver
 // (receiver.ts) per submission, each with its own pin, files and cleanup, so one that fails touches
 // no other. One receiver waits parked on the link, and the next one parks once it is paired, while
-// groupWaits allows: at most MAX_GROUP_PAIRINGS at once, MAX_SUBMISSIONS saved, and their files plus
+// groupWaits allows: at most MAX_GROUP_PAIRINGS at once, `max` saved, and their files plus
 // what each receiver reserves within MAX_GROUP_TAB_BYTES. The request page's group card
 // (apps/web/src/pages/request/RequestLink.tsx) does the same with its receive pages.
 //
@@ -52,13 +52,17 @@ export type Collector = {
 
 export function collectRequest(
   options: Omit<ReceiverOptions, "onEvent" | "group"> & {
+    /** The most submissions the link takes (0222); MAX_SUBMISSIONS when left out. */
+    max?: number;
     /** Called for each receiver as it parks. */
     report(): Report;
     /** For tests. */
     receive?: typeof receiveRequest;
   },
 ): Collector {
-  const { report, receive = receiveRequest, ...receiverOptions } = options;
+  const { report, receive = receiveRequest, max, ...receiverOptions } = options;
+  /** What each receiver reserves until its offer says the files' size. */
+  const reserved = options.maxSize ?? MAX_GROUP_FILES_BYTES;
   /** The receivers that haven't saved their files or ended, at most one of them not paired. */
   const runs = new Map<Receiver, { paired: boolean; accepted: boolean }>();
   /** How many receivers aren't done: `runs`, and those that saved their files and hold their socket. */
@@ -79,13 +83,13 @@ export function collectRequest(
     if (
       closing ||
       [...runs.values()].some((run) => !run.paired) ||
-      !groupWaits(saved, runs.size, held, MAX_GROUP_FILES_BYTES)
+      !groupWaits(saved, runs.size, held, reserved, max)
     ) {
       return;
     }
     const run = { paired: false, accepted: false };
     /** The files' total size, once the offer says it; until then what the receiver reserves. */
-    let size = MAX_GROUP_FILES_BYTES;
+    let size = reserved;
     const { onEvent, onEnd } = report();
     const receiver = receive({
       ...receiverOptions,

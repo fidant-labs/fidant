@@ -18,17 +18,18 @@ type Ending = keyof Submit["status"]["next"];
 /** How a submission ended and what happens next: a used-up link (0157) never retries, so it says so instead. */
 function ended(t: Submit, key: Ending, usedUp: boolean): string {
   const { status } = t;
-  return `${status[key]} ${usedUp ? status.usedUp(CHECK_ATTEMPTS) : status.next[key]}`;
+  return `${status[key]}${key === "tooSlowOrBig" ? "\n" : " "}${usedUp ? status.usedUp(CHECK_ATTEMPTS) : status.next[key]}`;
 }
 
 /**
  * What went wrong with the connection or the transfer, or the question about our relay. Undefined
- * while all is well.
+ * while all is well. `files`: the submission holds a file, so it can have been too large (0222).
  */
 export function problemOf(
   r: Recipient | undefined,
   t: Submit,
   usedUp: boolean,
+  files = false,
 ): string | undefined {
   const { status } = t;
   if (!r) {
@@ -51,7 +52,7 @@ export function problemOf(
     case CHECK_LIMIT:
       return status.usedUp(CHECK_ATTEMPTS);
     case TOO_SLOW:
-      return ended(t, "tooSlow", usedUp);
+      return ended(t, files ? "tooSlowOrBig" : "tooSlow", usedUp);
     case TOO_SMALL_FOR_TEXT:
       return ended(t, "unsendable", usedUp);
     case LINK_CLOSED:

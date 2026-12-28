@@ -71,8 +71,4 @@ export const OTHER_GAPS: readonly Gap[] = [
     issue: "FID-835",
     why: "fidant request takes no template link; the request page opens one with the form filled in (0119).",
   },
-  {
-    issue: "FID-843",
-    why: "fidant request --group always takes up to 100 submissions; the request page lets its user pick a lower limit for each group link (0138).",
-  },
 ];

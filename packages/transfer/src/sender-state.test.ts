@@ -880,7 +880,7 @@ test("a file may have arrived only once an attempt that sent its END was lost, a
   assert.equal(unconfirmed(...receiving(A), dropped, ...receiving(B), dropped), undefined);
 });
 
-test("a decline while receiving on a recipient link ends the attempt as a drop", () => {
+test("a decline while receiving on a recipient link is a decline, and the link stays hosted", () => {
   const { state: s0, linkId } = withRecipient();
   const { state } = run(
     s0,
@@ -889,8 +889,8 @@ test("a decline while receiving on a recipient link ends the attempt as a drop",
     { type: "accepted", linkId },
   );
   const stopped = update(state, { type: "declined", linkId });
-  assert.deepEqual(stopped, update(state, { type: "dropped", linkId }));
-  assert.equal(findRecipient(stopped.state, linkId)?.error, INTERRUPTED);
+  assert.equal(statusOf(stopped.state, linkId), "declined");
+  assert.deepEqual(stopped.effects, [{ type: "close", linkId }]);
   assert.deepEqual(hostedLinks(stopped.state), [linkId]);
 });
 
