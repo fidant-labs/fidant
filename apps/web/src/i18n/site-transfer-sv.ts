@@ -711,10 +711,10 @@ export const transfer: TransferText = {
         match:
           "Det stämmer: sidan är ansluten till avsändaren som det här fingeravtrycket hör till.",
         "no-match":
-          "Det stämmer inte med avsändaren som sidan är ansluten till. Sidan tar inte emot något förrän du rättar eller tömmer fältet.",
+          "Det stämmer inte med avsändaren som sidan är ansluten till. Så länge det inte stämmer håller sidan kvar alla svar.",
         matched: "Det stämde med avsändaren som sidan var ansluten till förut.",
         "didnt-match":
-          "Det stämde inte med avsändaren som sidan var ansluten till förut. Sidan håller kvar alla svar tills fingeravtrycket stämmer eller du tömmer fältet.",
+          "Det stämde inte med avsändaren som sidan var ansluten till förut. Så länge det inte stämmer håller sidan kvar alla svar.",
       },
     },
     number: {
