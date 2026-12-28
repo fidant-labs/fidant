@@ -1335,16 +1335,18 @@ test("a safety number with no confirm ends the attempt before receiveFile runs; 
 test("a group's offer over its cap is declined before it is taken, and one under it reaches offer", async (t) => {
   const fields = [{ kind: "text" as const, label: "Note" }];
   const cap = maxGroupBundleBytes(fields);
-  for (const { size, gone } of [
-    { size: cap + 1, gone: false },
-    { size: cap + 1, gone: true },
-    { size: cap, gone: false },
+  for (const { size, gone, dropped } of [
+    { size: cap + 1, gone: false, dropped: false },
+    { size: cap + 1, gone: true, dropped: false },
+    { size: cap + 1, gone: true, dropped: true },
+    { size: cap, gone: false, dropped: false },
   ]) {
     const request = await createRequest("https://fidant.test");
     const parsed = parseRequestLink(request.url);
     assert.ok(parsed);
     const sender = await joinRequest(parsed);
     const calls: string[] = [];
+    const groupEnds: unknown[] = [];
     const offered: { size: number }[] = [];
     const h = harness(
       t,
@@ -1356,7 +1358,10 @@ test("a group's offer over its cap is declined before it is taken, and one under
           from: "",
           group: {
             onPaired: () => calls.push("paired"),
-            onEnded: () => calls.push("ended"),
+            onEnded: (end) => {
+              calls.push("ended");
+              groupEnds.push(end);
+            },
             onFailed: () => calls.push("failed"),
           },
         },
@@ -1376,6 +1381,9 @@ test("a group's offer over its cap is declined before it is taken, and one under
         set(end: ReceiverEnd) {
           declinedAs = end;
           h.receive({ t: "host-gone" });
+          if (dropped) {
+            h.peers[0]?.options.onClose("channel-closed");
+          }
         },
       });
     }
@@ -1385,9 +1393,16 @@ test("a group's offer over its cap is declined before it is taken, and one under
       await until(() => offered.length > 0 || calls.length > 1, "the group's end");
       assert.deepEqual(offered, [], "offer never sees it");
       assert.deepEqual(calls, ["paired", "ended"]);
-      assert.deepEqual(await result, { type: "declined" }, "the sender sees DECLINE");
+      assert.deepEqual(groupEnds, [{ type: "failed", reason: "too-big" }]);
       assert.equal(h.controller.attempt?.ended, true);
       const fake = h.socket().peers[0];
+      if (dropped) {
+        channels.sender.close();
+        await assert.rejects(result);
+        assert.equal(fake?.closed, true);
+        continue;
+      }
+      assert.deepEqual(await result, { type: "declined" }, "the sender sees DECLINE");
       assert.equal(fake?.closed, false, "the peer lingers, so a lost DECLINE is sent again");
       channels.sender.close();
       await settle();

@@ -2127,9 +2127,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               }
               break;
             case "end":
-              attempt.hostGone = true;
               // As under "repark".
               if (!attempt.declinedAs) {
+                attempt.hostGone = true;
                 finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
               }
               break;
