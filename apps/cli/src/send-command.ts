@@ -14,7 +14,7 @@
 // the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
 // one. Progress and sizes are hidden once a pick or a typed text is in the answer.
 
-import type { RequestTarget } from "@fidant/transfer/request";
+import { OWN_FINGERPRINT_LABEL, type RequestTarget } from "@fidant/transfer/request";
 import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
@@ -296,7 +296,7 @@ export async function runSend(
   const { target } = options;
   if (target) {
     // Once, before the link is hosted. A fingerprint comes from a public key only: not secret.
-    log(`Key fingerprint: ${target.fingerprint}`);
+    log(`${OWN_FINGERPRINT_LABEL} ${target.fingerprint}`);
     log("Give it to whoever asked: their request page checks it. Waiting for the page to connect…");
   }
   let results: Awaited<ReturnType<typeof send>>;
