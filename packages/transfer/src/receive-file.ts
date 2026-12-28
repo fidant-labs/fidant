@@ -36,6 +36,9 @@
 // A sender that doesn't gets DECLINE in place of the next CREDIT, and the sink is
 // aborted. Nothing here limits the time before META (see GROUP_OFFER_MS).
 //
+// A sink that refuses the bundle's size, which only its manifest shows, throws "too-big" from
+// write(): the sender gets DECLINE there too, and the receive rejects with "too-big" (0222).
+//
 // Every transfer is a bundle (0114): a META that isn't one ends as
 // "peer-outdated" before onOffer, with neither ACCEPT nor DECLINE sent.
 //
@@ -182,6 +185,8 @@ export type ReceiveFileOptions = {
    * receive fails with "mismatch".
    */
   check?(blob: Blob): Promise<boolean>;
+  /** END's checksum matched: the sink closes next, and the receive settles once it has. */
+  onVerified?(): void;
   /** Arms a group's GROUP_STALL_MS and returns what stops it. For tests. */
   limit?: typeof startLimit;
 };
@@ -197,6 +202,8 @@ export type ReceiveFailure =
   | "connection"
   /** The sink failed to write or close the file. */
   | "save"
+  /** The sink refused the bundle's size after ACCEPT; DECLINE went out if the connection still took it (0222). */
+  | "too-big"
   /** INIT named a newer frame version, so this page must reload. */
   | "outdated"
   /** INIT named an older frame version, or META a plain transfer, so the sender's page must reload. */
@@ -207,32 +214,39 @@ export class ReceiveError extends Error {
   readonly reason: ReceiveFailure;
   /** Set only on a lost connection that kept what arrived; whoever catches it owns it. */
   readonly resumable: Resumable | undefined;
+  /** Set only on a connection lost after the sink closed: all of it arrived, but RECEIPT didn't go out (0223). */
+  readonly arrived: Arrived | undefined;
 
   constructor(
     reason: ReceiveFailure,
     message: string,
-    options?: { cause: unknown; resumable?: Resumable },
+    options?: { cause: unknown; resumable?: Resumable; arrived?: Arrived },
   ) {
     super(message, options);
     this.name = "ReceiveError";
     this.reason = reason;
     this.resumable = options?.resumable;
+    this.arrived = options?.arrived;
   }
 }
+
+/** What arrived whole and checked. `blob` is set for a sink that holds it in memory. */
+export type Arrived = { sha256: Uint8Array; blob: Blob | undefined };
 
 export type ReceiveResult =
   /** Someone said the safety numbers differ, so nothing about the file arrived. */
   | { type: "check-differs"; by: "sender" | "recipient" }
   /** The recipient declined, or a group's sender stalled after ACCEPT (0125); DECLINE was sent. */
   | { type: "declined" }
-  /** The file arrived intact and RECEIPT was sent. `blob` is set for a BlobSink. */
-  | { type: "received"; sha256: Uint8Array; blob: Blob | undefined };
+  /** The file arrived intact and RECEIPT was sent. */
+  | ({ type: "received" } & Arrived);
 
 /**
  * Receives one file. Resolves after sending DECLINE or RECEIPT; the sender
  * closes the channel after either, which is then no longer an error. Rejects
  * with a ReceiveError on any failure, abort or early channel close, after
- * aborting the sink unless the error carries it as `resumable`.
+ * aborting the sink unless the error carries it as `resumable` or says that
+ * all of it `arrived`, which leaves it closed and whole.
  */
 export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveResult> {
   const { channel, maxMessageSize, secret, attempt } = options;
@@ -253,6 +267,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
   inbox.failed.catch((error: unknown) => inboxFailed.abort(error));
   const writeSignal = anySignal([signal, inboxFailed.signal]);
   let part = options.resumable;
+  let arrived: Arrived | undefined;
   let saidDiffers = false;
   let lastWrite: Promise<void> = Promise.resolve();
   const limit = options.limit ?? startLimit;
@@ -427,7 +442,17 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
         }
         if (data.length > 0) {
           lastWrite = sink.write(data);
-          await abortable(saving(lastWrite), writeSignal);
+          try {
+            await abortable(saving(lastWrite), writeSignal);
+          } catch (error) {
+            if (error instanceof ReceiveError && error.reason === "too-big") {
+              // The refusal is the outcome even if this DECLINE can't go out.
+              try {
+                await send(await writer.encrypt(RecipientKind.DECLINE, new Uint8Array()));
+              } catch {}
+            }
+            throw error;
+          }
         }
         written++;
         if (written + CREDIT_WINDOW_CHUNKS - granted >= CREDIT_WINDOW_CHUNKS / 2) {
@@ -461,16 +486,21 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       }
     }
     options.onProgress(verifier.bytesReceived);
+    options.onVerified?.();
 
     const blob = await saving(sink.close());
     part = undefined;
     if (options.check && !(blob && (await options.check(blob)))) {
       throw new ReceiveError("mismatch", "the file doesn't match what was asked for");
     }
+    arrived = { sha256, blob };
     await send(await writer.encrypt(RecipientKind.RECEIPT, sha256));
-    return { type: "received", sha256, blob };
+    return { type: "received", ...arrived };
   } catch (error) {
     const failure = classify(error, signal);
+    if (arrived && failure.reason === "connection") {
+      throw new ReceiveError("connection", failure.message, { cause: failure.cause, arrived });
+    }
     // A write still pending may yet fail and leave a hole the checksum can't show, so wait for it.
     if (
       part?.verifier.canContinue &&
@@ -526,7 +556,7 @@ async function saving<T>(promise: Promise<T>): Promise<T> {
 function classify(error: unknown, signal: AbortSignal): ReceiveError {
   if (
     error instanceof ReceiveError &&
-    (error.reason === "checksum" || error.reason === "mismatch")
+    (error.reason === "checksum" || error.reason === "mismatch" || error.reason === "too-big")
   ) {
     return error;
   }

@@ -268,6 +268,7 @@ import { deriveSignalKey } from "./keys.ts";
 import { LINK_ID_BYTES } from "./link.ts";
 import { createRecipientPeer, type OpenPath, type Peer, type PeerOpenInfo } from "./peer.ts";
 import {
+  type Arrived,
   type FileOffer,
   GROUP_OFFER_MS,
   ReceiveError,
@@ -388,7 +389,7 @@ export type ReceiverProblem =
   | Exclude<RefuseReason, "drop" | "turn">;
 
 export type ReceiverEnd =
-  /** RECEIPT went out. */
+  /** RECEIPT went out, or couldn't and the hooks have `arrived`. */
   | { type: "received" }
   /** DECLINE went out, or receiveFile cut a group's sender. */
   | { type: "declined" }
@@ -397,7 +398,8 @@ export type ReceiverEnd =
   | {
       type: "failed";
       /**
-       * `too-big`: the sender offered more than the recipient takes, so the offer was declined.
+       * `too-big`: the sender offered more than the recipient takes, so it got DECLINE, at the offer
+       * or once the manifest showed the size (decision 0222).
        * `too-slow`: a group's paired sender sent no offer in time (decision 0125).
        */
       reason:
@@ -503,7 +505,13 @@ export type ReceiverHooks = {
   /** A request's answer, before RECEIPT (receiveFile's `check`). Pass only when the answer arrives in memory. */
   check?(blob: Blob): Promise<boolean>;
   /** RECEIPT went out, even if the attempt ended meanwhile; it then ends as received. */
-  received?(result: { sha256: Uint8Array; blob: Blob | undefined }): void;
+  received?(result: Arrived): void;
+  /**
+   * All of it arrived and the sink closed, but the connection was lost before RECEIPT went out; the
+   * attempt then ends as received (0223). Without it, and always on a group's link, such an attempt
+   * ends as lost.
+   */
+  arrived?(result: Arrived): void;
 };
 
 /** A request this page waits on (decisions 0063 and 0074). */
@@ -668,6 +676,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   declinedAs?: ReceiverEnd;
   /** Until receiveFile rejects: whether this attempt may have taken a part over our relay, or over a route that is unknown or not read. */
   mayDetour?: () => boolean;
+  /** With the `arrived` hook, while the sink closes: only the caller ends the attempt until receiveFile settles. */
+  closing?: boolean;
   /** How the attempt ended, once onEnd heard it. */
   ending?: ReceiverEnd;
   signaling: SignalingClient;
@@ -1046,7 +1056,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
 
     /** `final`: no new attempt follows, whatever `afterLoss` says. The caller's `end` is final. */
     const finish = (end: ReceiverEnd, linger: boolean | Promise<void> = false, final = false) => {
-      if (!current()) {
+      if (!current() || (attempt.closing && !final)) {
         return;
       }
       if (
@@ -1077,10 +1087,14 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return;
       }
-      // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
-      // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold,
-      // and with "continue" neither once the socket dropped for good.
-      const letsGo = end.type === "received" || end.type === "declined";
+      // A delivered sender and one that got DECLINE after ACCEPT let go of the link; on a group, only
+      // a cut for stalling ends as "declined", and one for its size as "too-big" (0222). While
+      // `waiting`, no socket holds the pairing, so nothing to hold, and with "continue" neither once
+      // the socket dropped for good.
+      const letsGo =
+        end.type === "received" ||
+        end.type === "declined" ||
+        (end.type === "failed" && end.reason === "too-big" && attempt.receiving);
       const held = !waiting && !(carries && signalingClosed);
       release(attempt, linger, group !== undefined && letsGo && !attempt.hostGone && held);
       stopSeeking();
@@ -1469,6 +1483,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
       }
       const { confirm } = hooks;
+      // A group's submission counts only once its sender heard "delivered", or it could arrive twice.
+      const arrivedHook = group ? undefined : hooks.arrived;
       const confirmed =
         info.check && confirm
           ? info.checkNumber
@@ -1501,6 +1517,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         ...(request && { fields: request.fields, group: group !== undefined, from: request.from }),
         ...(oneToOne?.number && { number: true }),
         ...(hooks.check && { check: hooks.check }),
+        ...(arrivedHook && {
+          onVerified: () => {
+            attempt.closing = true;
+          },
+        }),
         onOffer(offer) {
           attempt.resuming = false;
           attempt.offered = true;
@@ -1554,6 +1575,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         },
       }).then(
         (result) => {
+          attempt.closing = false;
           if (result.type === "check-differs") {
             settle({ type: "error", problem: "differs" });
           } else if (result.type === "declined") {
@@ -1566,6 +1588,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
         },
         (error: unknown) => {
+          attempt.closing = false;
+          const arrived = error instanceof ReceiveError ? error.arrived : undefined;
+          if (arrived && arrivedHook && current()) {
+            arrivedHook(arrived);
+            finish({ type: "received" });
+            return;
+          }
           const part = error instanceof ReceiveError ? error.resumable : undefined;
           // Only a part that didn't grow shows that this attempt carried nothing.
           detoured ||= attempt.mayDetour?.() === true && part?.verifier.bytesReceived !== from;
@@ -1594,6 +1623,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else if (reason === "checksum") {
             // RECEIPT went out for a mismatch: linger so it reaches the sender.
             settle({ type: "failed", reason: "checksum" }, linger);
+          } else if (reason === "too-big") {
+            // DECLINE went out after the accept: linger as for the RECEIPT above.
+            settle({ type: "failed", reason: "too-big" }, linger);
           } else if (reason === "mismatch") {
             // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
             if (current() && oneToOne) {
@@ -2105,6 +2137,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             case "end":
               // As under "repark".
               if (!attempt.declinedAs) {
+                attempt.hostGone = true;
                 finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
               }
               break;

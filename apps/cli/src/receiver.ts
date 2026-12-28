@@ -39,7 +39,8 @@
 //   has several, once the manifest arrives. They are saved only together: every one
 //   is removed on every end but a checked one (`discards`).
 // - With `maxSize` (0136) an offer that is clearly over it is declined, and files that only the
-//   manifest shows to be over it together fail before any is made. Both end as `too-big`.
+//   manifest shows to be over it together get DECLINE before any is made (0222). Both end as
+//   `too-big`. With `group` only the second check is made.
 // - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
@@ -285,7 +286,7 @@ export type ReceiverOptions = SignalingServer & {
   from?: string;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
-  /** The most bytes the files may have together (0136). Never set with `group` or SECRET_FORM: main.ts refuses it. */
+  /** The most bytes the files of one submission may have together (0136, 0222). Never set with SECRET_FORM: main.ts refuses it. */
   maxSize?: number;
   onEvent(event: ReceiverEvent): void;
   /**
@@ -416,8 +417,6 @@ function receive(
   /** The files' own bytes among the bundle's first `bytes`, known once the manifest is in, if it names a file. */
   let fileBytes: ((bytes: number) => number) | undefined;
   let saveProblem: "save" | "name" = "save";
-  /** The manifest's files were over maxSize, which fails the reply as `mismatch`. */
-  let tooBig = false;
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -447,11 +446,8 @@ function receive(
       return delivered;
     }
     if (end.type === "declined") {
-      // After the accept, only a sender that stalled is declined (0125).
+      // After the accept, only a stalled sender ends as declined (0125); one over maxSize ends as too-big (0222).
       return declined ? end : { type: "failed", reason: "too-slow" };
-    }
-    if (end.type === "failed" && end.reason === "mismatch" && tooBig) {
-      return { type: "failed", reason: "too-big" };
     }
     if (end.type === "error" && end.problem === "save") {
       return { type: "error", problem: saveProblem };
@@ -589,8 +585,7 @@ function receive(
       const told = link ? entries.filter((entry) => !isTextOffer(entry)) : entries;
       const size = sizeOf(told);
       if (size > maxSize) {
-        tooBig = true;
-        throw new ReceiveError("mismatch", "the files are over maxSize");
+        throw new ReceiveError("too-big", "the files are over maxSize");
       }
       const files = told.map((entry) => ({ name: entry.name, size: entry.size }));
       const made: Awaited<ReturnType<typeof createFileSink>>[] = [];
@@ -693,9 +688,8 @@ function receive(
           // The attempt ended, so receiveFile sends nothing, and `claim` must not run.
           return undefined;
         }
-        if (offer.size > maxOffer) {
-          // Before the question: nobody is asked about a file that is declined anyway. A group's cap
-          // is checked by the controller, which declines such an offer before this hook runs.
+        if (!group && offer.size > maxOffer) {
+          // A group's sender declined here would stay on the link and offer again, so `open` refuses its files (0222).
           return { type: "failed", reason: "too-big" };
         }
         const shownKey = await fingerprint;

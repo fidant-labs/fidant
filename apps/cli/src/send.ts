@@ -9,6 +9,7 @@ import {
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
   findRecipient,
+  LINK_CLOSED,
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
@@ -24,6 +25,8 @@ import type { SignalingServer } from "./signaling.ts";
 
 /**
  * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
+ * `interrupted`: the wait ran out after a connection was lost once all of the file had gone out, so
+ * it may have arrived (0223).
  * `outdated`: this CLI speaks an older frame version than the recipient's page;
  * `peer-outdated`: the recipient's page speaks an older one than this CLI.
  * `taken`: submitting to a request, the wait ran out while the server still refused the link,
@@ -32,8 +35,9 @@ import type { SignalingServer } from "./signaling.ts";
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
  * (sender.ts's formProblem, 0107), so nothing was sent.
  * `used-up`: submitting to a request, its side connected as often as one run allows (0127).
- * `too-slow`: submitting to a request, its page stopped the submission after accepting it, most
- * likely because it took too long (0125).
+ * `too-slow`: submitting to a request, its side stopped the submission after accepting it, because
+ * it took too long (0125) or its files are too large (0222), which the CLI can't tell apart.
+ * `closed`: submitting to a request, its page proved that its link takes no more (0227).
  */
 export type SendOutcome =
   | "delivered"
@@ -44,10 +48,12 @@ export type SendOutcome =
   | "peer-outdated"
   | "failed"
   | "timeout"
+  | "interrupted"
   | "taken"
   | "unfillable"
   | "used-up"
-  | "too-slow";
+  | "too-slow"
+  | "closed";
 
 /** The files at `paths`, then the secret `texts` (checked by secretProblem), or with `target` also `picks`, and how to send them. */
 export type SendOptions = SenderInput & {
@@ -145,6 +151,8 @@ export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
           return recipient.jobKey === undefined ? "failed" : "used-up";
         case TOO_SLOW:
           return "too-slow";
+        case LINK_CLOSED:
+          return "closed";
         default:
           return "failed";
       }
@@ -158,6 +166,8 @@ type Tracked = {
   name: string;
   linkId?: string;
   status: string;
+  /** A connection was lost after all of the file had gone out. */
+  interrupted?: true;
   sent: number;
   timer?: IdleTimer;
   outcome?: SendOutcome;
@@ -293,6 +303,9 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         if (!recipient) {
           continue;
         }
+        if (recipient.unconfirmed) {
+          t.interrupted = true;
+        }
         if (recipient.status !== t.status) {
           t.status = recipient.status;
           // An idle status gets a full new window, also right after another idle status (offered
@@ -354,7 +367,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       byLink.set(linkId, t);
       if (options.waitMs !== undefined) {
         t.timer = idleTimer(options.waitMs, () =>
-          end(t, options.target && taken() ? "taken" : "timeout"),
+          end(t, t.interrupted ? "interrupted" : options.target && taken() ? "taken" : "timeout"),
         );
       }
       if (!options.target) {

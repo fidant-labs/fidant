@@ -18,7 +18,8 @@ import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
 import type { ReceivePreview, Submission } from "../pages/receive/ReceivePage.tsx";
 import type { View } from "../pages/receive/view.ts";
-import { MAX_REQUEST_LINKS, type RequestPreview } from "../pages/request/RequestPage.tsx";
+import { MAX_REQUEST_LINKS } from "../pages/request/group-full.ts";
+import type { RequestPreview } from "../pages/request/RequestPage.tsx";
 import type { SendPreview } from "../pages/send/SendPage.tsx";
 import type { SubmitPreview } from "../pages/submit/SubmitPage.tsx";
 
@@ -59,11 +60,13 @@ const on =
       | "checked"
       | "check-differs"
       | "accepted"
+      | "end-sent"
       | "dropped"
       | "timeout"
       | "stalled"
       | "declined"
-      | "unsendable",
+      | "unsendable"
+      | "closed",
   ): Step =>
   (linkId) => ({ type, linkId });
 const progress =
@@ -623,6 +626,10 @@ export const STATES: readonly DevState[] = [
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
   }),
+  receive("Receive", "File received, sender not told", {
+    view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256, untold: true },
+    path: "direct",
+  }),
   receive("Receive", "File received through the relay", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "relay",
@@ -638,6 +645,16 @@ export const STATES: readonly DevState[] = [
   }),
   receive("Receive", "Secret shown", {
     view: { s: "done", offer: TEXT_OFFER, blob: new Blob([SECRET]), sha256: SHA256 },
+    path: "direct",
+  }),
+  receive("Receive", "Secret shown, sender not told", {
+    view: {
+      s: "done",
+      offer: TEXT_OFFER,
+      blob: new Blob([SECRET]),
+      sha256: SHA256,
+      untold: true,
+    },
     path: "direct",
   }),
   receive("Receive", "Long secret shown", {
@@ -711,6 +728,10 @@ export const STATES: readonly DevState[] = [
   ask(4, "File offered", { view: { s: "offer", offer: SENT_OFFER }, path: "direct" }),
   ask(4, "File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
+    path: "direct",
+  }),
+  ask(4, "File received, sender not told", {
+    view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256, untold: true },
     path: "direct",
   }),
   ask(3, "Several, waiting", { view: WAITING, fields: SEVERAL }),
@@ -817,6 +838,7 @@ export const STATES: readonly DevState[] = [
   submit("Couldn't connect", () => ({
     sender: submission([joined(), on("timeout")]),
   })),
+  submit("Group link closed", () => ({ sender: submission([joined(), on("closed")]) })),
   submit("Asks for our relay", () => ({
     sender: submission([joined(false), turnUp, on("stalled")]),
   })),
@@ -833,6 +855,10 @@ export const STATES: readonly DevState[] = [
   submit("Delivered through the relay", () => submittedFile(RELAYED)),
   submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
   submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
+  submit("Submitted, group link closed", () => submittedFile([joined(), on("closed")])),
+  submit("Interrupted, may have arrived", () =>
+    submittedFile([...SENDING, on("end-sent"), on("dropped")]),
+  ),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
   submit("Server unreachable", () => ({
     form: [{ kind: "file", label: "Signed contract" }],

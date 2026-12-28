@@ -965,6 +965,32 @@ test.describe("submitting to a request with the CLI", () => {
     }
   });
 
+  test("fidant submit to a group link that has closed says so and exits 20", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // The closed marker came after 0.28.0 (decision 0227).
+    needsCliAfter("0.28.0");
+    const page = await demo.open("recipient");
+    await page.goto("/request");
+    await addField(page, "file", makeLabel(leaks, canary, "Signed form"));
+    const link = await createLink(page, "group");
+    await page.getByRole("button", { name: "Stop collecting" }).click();
+    await page.getByRole("button", { name: "Stop collecting" }).click();
+    await expect(
+      page.getByText("this page also tells late senders", { exact: false }),
+    ).toBeVisible();
+
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 }));
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay"] });
+    const job = await submit(proxy, link, file, makeName(leaks, canary, "Build"));
+    const ended = await job.cli.exited;
+    expect(ended.code, ended.stderr).toBe(20);
+    expect(ended.stderr).toContain("This request link has closed");
+  });
+
   test.describe("requesting with the CLI", () => {
     /**
      * Starts `fidant request <flags> --origin <proxy> <folder>` into a new folder, which the CLI
@@ -1458,6 +1484,52 @@ test.describe("submitting to a request with the CLI", () => {
         expect(message).toMatchObject({ wait: true, group: true });
       }
       expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
+    });
+
+    test("fidant request --group refuses a file over --max-size once, serves the next sender and ends at --stop-after", async ({
+      demo,
+      leaks,
+      canary,
+      observed,
+      recordingProxy,
+    }) => {
+      // --group takes --max-size and --stop-after after 0.28.0 (decision 0222).
+      needsCliAfter("0.28.0");
+      // One byte over the limit, so only the manifest shows it, after the accept.
+      const large = leaks.watch(canaryFile(canary.fork("large"), { size: 300_001 }));
+      const small = leaks.watch(canaryFile(canary.fork("small"), { size: 31_000 }));
+      const fromLarge = makeName(leaks, canary, "Anna");
+      const fromSmall = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(
+        proxy,
+        [small.name, fromSmall],
+        ...["--group", "--max-size", "300kB", "--stop-after", "1"],
+      );
+      const link = await cli.link;
+      const sender = await submitOnPage(demo, link, large, fromLarge);
+      await expect(
+        sender.getByText(/it took too long, or the files are larger than they take/),
+      ).toBeVisible();
+
+      // The first sender's page stays open, and would take the link again had it not let go.
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, link, small, fromSmall);
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr.match(/offered more than --max-size/g), "refused once").toHaveLength(1);
+      expect(ended.stderr).toContain(
+        "The link is full: it takes at most 1 file, and 512 MiB in all.",
+      );
+      expect(ended.stdout).toBe(`${link}\n${join(folder, small.name)}\n`);
+      expect(await readdir(folder)).toEqual([small.name]);
+      // The page reads the form, sends the large file and lets go; the CLI's sender comes last.
+      const joins = (
+        framesOf(await observed("cli").records(), proxy.origin, "frame-sent") as Message[]
+      ).filter((message) => message.t === "join");
+      expect(joins, "no pairing more").toHaveLength(3);
     });
 
     test("a sender that never sends its key keeps nobody else out of a fidant request --group link", async ({
@@ -4471,7 +4543,8 @@ test("two senders submit to one group link at once while a third holds a pairing
   );
   expect(answer).toBe("joined");
   const toB = (await pageFrames(observed, "frame-received", "sender-b")).map((m) => m.t);
-  expect(toB).not.toContain("left");
+  // B's page let go of the pairing it read the form on, which the server answers with `left`.
+  expect(toB.slice(toB.lastIndexOf("joined"))).not.toContain("left");
   // One to read the form and one to submit.
   expect(toB.filter((t) => t === "joined")).toHaveLength(2);
   // Once B lets go, the card closes the held socket at `host-gone`: its clock is stopped, so
@@ -4496,7 +4569,8 @@ test("two senders submit to one group link at once while a third holds a pairing
     }
   }
 
-  // Stop, once confirmed, closes every socket of the card, the holder's pairing's included.
+  // Stop, once confirmed, closes every pairing's socket, the holder's included. The card's one other
+  // join tells late senders that the link has closed, until Remove (decision 0227).
   await page.getByRole("button", { name: "Stop collecting" }).click();
   await page
     .getByRole("group", { name: /^Stop collecting\?/ })
@@ -4505,9 +4579,12 @@ test("two senders submit to one group link at once while a third holds a pairing
   await expect(page.getByText("You stopped collecting", { exact: false })).toBeVisible();
   // Preact runs an unmounted page's cleanup on its next frame, which a stopped clock holds back.
   await page.clock.runFor(100);
-  await expect.poll(() => socketsClosed(observed)).toBe(true);
+  await expect.poll(async () => (await sockets(observed)).open).toBe(1);
   await expect.poll(holderGot).toContain("left");
   await expect(submissions).toHaveCount(2);
+  await page.getByRole("button", { name: "Remove Group 1" }).click();
+  await page.clock.runFor(100);
+  await expect.poll(() => socketsClosed(observed)).toBe(true);
 });
 
 /**
@@ -4589,7 +4666,7 @@ test("a group link cuts a sender that never offers and one that stalls, and the 
   await expect.poll(stalled).toBe(true);
   await page.clock.fastForward(GROUP_STALL_MS);
   await expect(
-    submission(a).getByText("The requester's page stopped waiting for this", {
+    submission(a).getByText("most likely because it took too long. Nothing was delivered.", {
       exact: false,
     }),
   ).toBeVisible();
@@ -4737,6 +4814,12 @@ test("a group link closes by itself at the number of submissions picked for it",
     .getByRole("list", { name: "Submissions" })
     .getByRole("listitem")
     .filter({ hasText: "not verified" });
+  // One has the form before the link closes, and submits after.
+  const slow = await openSubmit(demo, link, "sender-slow");
+  await waitOut([page], slow.getByLabel(label));
+  const unsent = base32Token(canary.fork("text late"), 40);
+  leaks.watchContent("text late", unsent);
+  await slow.getByLabel(label).fill(unsent);
   for (const [i, text] of texts.entries()) {
     const sender = await openSubmit(demo, link, `sender-${"ab"[i]}`, (p) => p.clock.install());
     await sender.getByLabel(label).fill(text);
@@ -4746,6 +4829,16 @@ test("a group link closes by itself at the number of submissions picked for it",
   }
   await expect(page.getByText("This request has 2 submissions, the most it takes")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop collecting" })).toHaveCount(0);
+
+  // The card's page tells each late sender so, end to end (decision 0227): one that submits, and one that opens the link.
+  const closed = (sender: Page) => sender.getByText("This link has closed.", { exact: false });
+  await slow.getByRole("button", { name: "Submit", exact: true }).click();
+  await waitOut([page], closed(slow));
+  await expect(closed(slow)).toContainText("Yours wasn't confirmed as received.");
+  expect(await closing(slow), "nothing is going any more").toBe(false);
+  const late = await openSubmit(demo, link, "sender-late");
+  await waitOut([page], closed(late));
+  await expect(late.getByLabel(label)).toHaveCount(0);
   await expect(listed).toHaveCount(2);
 
   const download = page.waitForEvent("download");
@@ -4753,6 +4846,17 @@ test("a group link closes by itself at the number of submissions picked for it",
   expect(await readFile(await (await download).path(), "utf8")).toBe(
     `\ufeff"Name (not verified)","${label}"\r\n${texts.map((text) => `"","${text}"\r\n`).join("")}`,
   );
+
+  // Once the card is gone, nobody can say: the page says what it can't tell.
+  await page.getByRole("button", { name: "Remove Group 1" }).click();
+  await page.clock.runFor(100);
+  const last = await openSubmit(demo, link, "sender-last", (p) => p.clock.install());
+  await expect(last.getByText("Waiting for the requester's page")).toBeVisible();
+  const cannotTell = last.getByText("This page can't tell if it is closed", { exact: false });
+  await expect(cannotTell).toHaveCount(0);
+  await last.clock.fastForward(5_000);
+  await expect(cannotTell).toBeVisible();
+  await expect(closed(last)).toHaveCount(0);
 });
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({

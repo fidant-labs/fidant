@@ -556,6 +556,9 @@ export const transfer = {
     savedWhereChosen: "It's saved where you chose.",
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
+    /** Under what arrived, when the connection was lost before the page could send its receipt. */
+    untold:
+      "This arrived, but the connection was lost before we could tell the sender. Their page may say that it was interrupted, so let them know that it arrived. You don't need to try again.",
     saveFile: "Save file",
     straight: "It came straight from the sender's device",
     doneCaption: "Sent from the sender's device to yours. Encrypted the whole way.",
@@ -800,6 +803,9 @@ export const transfer = {
       /** The tab's group links hold as much as they may in this tab's memory, this much (decision 0122). */
       fullTab: (size: string) =>
         `The group links on this page hold as many files as fit in the ${size} they share in this tab's memory, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
+      /** After one of the three above, while the card answers late senders (decision 0227). */
+      tells:
+        "Until then, this page also tells late senders that the link has closed, when it can reach them.",
       /** Nothing parked: the tab's group links have no room for another sender yet (decision 0122 point 4). */
       noRoom:
         "The group links on this page have no room in this tab's memory for another sender right now. This link takes the next one by itself once room frees: when a submission in progress ends, a link stops or you remove a link.",
@@ -921,13 +927,16 @@ export const transfer = {
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */
     groupNote:
-      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. Several people can submit at once. If many do, yours goes through when one of them is done.",
+      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files, or less if the person who asked set a lower limit. Several people can submit at once. If many do, yours goes through when one of them is done.",
     submit: "Submit",
     statusHeading: "Your submission",
     /** The page's bar says what to keep open meanwhile (`send.keepOpen`). */
     statusLede: "It goes as soon as their page is connected.",
     locked: "Remove it below to change what you submit.",
     remove: "Remove submission",
+    /** Under the waiting line: this page can't know why nobody answers (decision 0227). */
+    waitingHint:
+      "Their page has to be open. This page can't tell if it is closed, busy or gone for good. Keep this page open, or ask the person who sent the link.",
     lostServer:
       "Lost the connection to the server. Trying to reconnect… A submission already on its way can finish. Keep this page open.",
     fingerprint: "Your key fingerprint:",
@@ -945,19 +954,32 @@ export const transfer = {
       declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",
+      unconfirmed:
+        "The transfer was interrupted. It may have arrived, so ask the person who asked for it before you send it again. If their page connects again, it is tried again by itself.",
       failed: "It didn't arrive intact.",
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
-      /** The requester's page stopped the submission after accepting it (decision 0125). */
+      /** The requester's side stopped the submission after accepting it, which doesn't say why (decisions 0125 and 0222). */
       tooSlow:
-        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered.",
-      /** What happens after one of those four ends, unless the link is used up. */
+        "The requester's side stopped this before all of it had arrived, most likely because it took too long. Nothing was delivered.",
+      /** The same for a submission that holds a file, which can also be too large. */
+      tooSlowOrBig:
+        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take. Nothing was delivered.",
+      /** The requester's page proved that its group link takes no more (decision 0227). */
+      closed: "This link has closed. The person who asked takes no more submissions on it.",
+      /** After `closed`, once something was submitted. */
+      closedUnconfirmed: "Yours wasn't confirmed as received.",
+      /** Last, after either. */
+      closedNext: "Ask them for a new link if you still need to submit.",
+      /** What happens after one of those five ends, unless the link is used up. */
       next: {
         declined: "If they wait for a submission on this link again, it is offered again.",
         failed: "It is tried again when the requester's page reconnects.",
         unsendable: "It is tried again when the requester's page reconnects.",
         tooSlow: "Remove it, then try again.",
+        tooSlowOrBig:
+          "If the files may be too large, ask how much they take. Otherwise, remove it and try again.",
       },
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>

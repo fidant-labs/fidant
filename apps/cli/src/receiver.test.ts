@@ -1376,7 +1376,7 @@ test("a run saves a file of exactly maxSize", async () => {
   assert.deepEqual(await sending, { type: "receipt", match: true });
 });
 
-test("a run never makes a file one byte over maxSize", async () => {
+test("a run never makes a file one byte over maxSize", { timeout: 10_000 }, async () => {
   let made = 0;
   const h = await start(undefined, {
     maxSize: 10,
@@ -1384,10 +1384,9 @@ test("a run never makes a file one byte over maxSize", async () => {
       made++;
     },
   });
-  const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
-  // The sender sees the connection end.
-  channels.sender.close();
+  assert.deepEqual(await sending, { type: "declined" });
   assert.equal(made, 0, "no file, not one that was removed");
   assert.equal(said(h, "offer"), false);
   assert.deepEqual(await readdir(dir), []);
@@ -1411,6 +1410,48 @@ test("a run declines an offer over maxSize and the largest header", async () => 
   channels.sender.close();
   assert.equal(said(at, "sender-key"), true, "accepted");
   assert.deepEqual(await readdir(dir), []);
+});
+
+for (const size of [1001, 1_000_000]) {
+  test(`a group's files of ${size} bytes over maxSize get DECLINE after the accept, and the socket waits for host-gone`, {
+    timeout: 10_000,
+  }, async () => {
+    const h = await start(undefined, { group: true, maxSize: 1000, delays: { linger: 5000 } });
+    const { sending, channels } = send(await pair(h), [
+      new File([new Uint8Array(size)], "big.bin"),
+    ]);
+    const { close } = channels.sender;
+    channels.sender.close = () => {};
+    assert.deepEqual(await sending, { type: "declined" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(h.peers[0]?.closed, false, "the connection stays up, so DECLINE arrives");
+    close.call(channels.sender);
+    assert.equal(said(h, "sender-key"), true, "accepted first, so that the sender lets go");
+    assert.equal(said(h, "offer"), false);
+    await until(() => h.peers[0]?.closed === true, "the peer's close");
+    assert.equal(h.closes(), 0, "the socket is held");
+    hostGone(h);
+    assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+    assert.equal(h.closes(), 1);
+    assert.deepEqual(await readdir(dir), []);
+  });
+}
+
+test("a group's offer over what the link takes is declined, and its socket closes at once", {
+  timeout: 10_000,
+}, async () => {
+  const h = await start(undefined, { group: true, maxSize: 1000, delays: { linger: 5000 } });
+  const size = maxGroupBundleBytes(REQUEST_FORM);
+  const { sending } = send(await pair(h), [new File([new Uint8Array(size)], "big.bin")]);
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(said(h, "sender-key"), false, "never accepted");
+  // until gives up well before the 5 s that a held socket would take.
+  let ended = false;
+  void h.receiver.done.then(() => {
+    ended = true;
+  });
+  await until(() => ended, "the end");
+  assert.equal(h.closes(), 1);
 });
 
 for (const group of [false, true]) {
@@ -2827,9 +2868,9 @@ test("numbered secrets never replace a file, or one sent under the same name", a
 test("maxSize holds for a send link's files together, and none is made over it", async () => {
   const items = () => [new File(["hello "], "a.txt"), new File(["there"], "b.txt")];
   const over = await startLink({ maxSize: 10 });
-  const { channels } = send(await pairLink(over), items());
+  const { sending } = send(await pairLink(over), items());
   assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
-  channels.sender.close();
+  assert.deepEqual(await sending, { type: "declined" });
   assert.equal(said(over, "offer"), false);
   assert.deepEqual(await readdir(dir), []);
 

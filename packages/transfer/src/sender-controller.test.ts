@@ -31,6 +31,7 @@ import {
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECK_TIMEOUT_MS,
+  LINK_CLOSED,
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
@@ -1578,6 +1579,24 @@ test("a link hosted again keeps the sender's yes to our relay only when told to"
     assert.equal(h.recipient()?.ask, relay ? undefined : A2);
     h.controller.remove(linkId);
   }
+});
+
+test("a requester whose link has closed makes the sender let go of it, and a send link has no such end", async (t) => {
+  const h = start(t, { onForm: async () => payload() });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  peer.onLinkClosed?.();
+  assert.equal(h.recipient()?.status, "failed");
+  assert.equal(h.recipient()?.error, LINK_CLOSED);
+  assert.equal(peer.closed, true);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
+
+  const own = start(t);
+  own.open();
+  const send = own.controller.add("Anna");
+  assert.ok(send);
+  assert.equal((await own.join(send, A1)).onLinkClosed, undefined);
 });
 
 test("a requester that stops an accepted submission makes the sender let go of the link", async (t) => {

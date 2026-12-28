@@ -103,6 +103,7 @@ export const ACTION_CAPABILITY = {
   "check-differs": "check",
   accepted: null,
   progress: null,
+  "end-sent": null,
   "receipt-in": null,
   receipt: null,
   dropped: null,
@@ -117,6 +118,7 @@ export const ACTION_CAPABILITY = {
   "grants-refused": null,
   declined: null,
   unsendable: null,
+  closed: null,
   "used-up": null,
   outdated: null,
   path: null,
@@ -488,6 +490,14 @@ export function createSenderController(options: SenderControllerOptions): Sender
         }
       },
       onRelayAdded: () => emit({ type: "relay-added", linkId }),
+      // Only a request's page may close a link: any recipient of a send link has its key.
+      ...(recipient.jobKey !== undefined && {
+        onLinkClosed() {
+          if (connections.get(linkId) === connection) {
+            dispatch({ type: "closed", linkId });
+          }
+        },
+      }),
       // Only for the link's current connection: a replaced one has nothing left to recover.
       onDisconnected: () => {
         if (connections.get(linkId) === connection) {
@@ -591,6 +601,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
           }),
           onAccepted: (offset) => dispatch({ type: "accepted", linkId, resumed: offset > 0 }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
+          onEndSent: () => dispatch({ type: "end-sent", linkId }),
         }).then(
           async (result) => {
             if (result.type === "receipt") {

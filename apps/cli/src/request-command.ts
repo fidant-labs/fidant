@@ -16,7 +16,7 @@
 
 import type { Field } from "@fidant/transfer/form";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
-import { createRequest } from "@fidant/transfer/request";
+import { createRequest, SENDER_FINGERPRINT_LABEL } from "@fidant/transfer/request";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import type { CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
@@ -50,7 +50,7 @@ export const OLD_SERVER = "The server can't hold requests yet.";
 
 /** Shown with the sender's key fingerprint: at the question about the file, or else at the accept. */
 const COMPARE = "Compare it with the one the sender's fidant submit or request page shows.";
-const fingerprintLine = (fingerprint: string) => `Sender's key fingerprint: ${fingerprint}`;
+const fingerprintLine = (fingerprint: string) => `${SENDER_FINGERPRINT_LABEL} ${fingerprint}`;
 
 type Thing = "file" | "files" | "secret";
 
@@ -94,8 +94,10 @@ export async function runRequest(options: {
   prompt?: { keys: CheckPromptOptions["stdin"]; check: boolean; file: boolean };
   /** Collect files from many senders (0128). */
   group?: boolean;
-  /** --max-size: the most bytes the files may have together (0136). Never with `group` or `secret`, as main.ts refuses it. */
+  /** --max-size: the most bytes one submission's files may have together (0136). Never with `secret`; with `group` at most MAX_GROUP_FILES_BYTES (0222). */
   maxSize?: number;
+  /** --stop-after: the most submissions a group link takes (0222). Only with `group`; MAX_SUBMISSIONS when left out. */
+  stopAfter?: number;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
   upgrade?: string;
   /** For tests: stdout and stderr, the request and the receiver. */
@@ -126,8 +128,12 @@ export async function runRequest(options: {
   const removed = several ? "they were removed" : "it was removed";
   const words: Words = {
     thing,
-    // Only a group and --max-size have a cap, and never both (0136 point 6).
-    cap: secret ? "a secret can hold" : options.group ? "32 MiB" : "--max-size",
+    // Only a group and --max-size have a cap, and with both --max-size is the lower one (0222).
+    cap: secret
+      ? "a secret can hold"
+      : options.group && options.maxSize === undefined
+        ? "32 MiB"
+        : "--max-size",
     it: several ? "them" : "it",
     ...(options.folder === undefined
       ? { verb: "show", done: "shown", gone: "nothing was shown", removed: "nothing was shown" }
@@ -232,7 +238,8 @@ export async function runRequest(options: {
         },
       };
     };
-    const collector = collectRequest({ ...common, report, receive });
+    const { stopAfter = MAX_SUBMISSIONS } = options;
+    const collector = collectRequest({ ...common, max: stopAfter, report, receive });
     const { saved, problem } = await ended(collector, collector.close);
     if (saved > 0) {
       // The collector counts submissions, and each one saved holds a file per field.
@@ -255,9 +262,11 @@ export async function runRequest(options: {
       return EXIT.timeout;
     }
     if (!state.timedOut) {
-      const what = `${labels ? "submissions" : "files"}, and 512 MiB in all`;
+      const unit = secret ? "secret" : labels ? "submission" : "file";
       // Secrets never come near the 512 MiB.
-      log(`The link is full: it takes at most ${MAX_SUBMISSIONS} ${secret ? "secrets" : what}.`);
+      log(
+        `The link is full: it takes at most ${stopAfter} ${unit}${stopAfter === 1 ? "" : "s"}${secret ? "" : ", and 512 MiB in all"}.`,
+      );
     }
     return EXIT.delivered;
   }

@@ -189,6 +189,14 @@ test("a declined file still says the file", async (t) => {
   assert.match(run.err.text, /The recipient declined the file\.\n$/);
 });
 
+test("a file the recipient declines after accepting it is a decline too (0222)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false);
+  run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "stop"), openInfo());
+  assert.equal(await run.code, EXIT.declined);
+  assert.match(run.err.text, /Sending…\nThe recipient declined the file\.\n$/);
+});
+
 test("a secret nobody takes says the secret", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await joined({ texts: [SECRET] }, true);
@@ -234,7 +242,10 @@ for (const isTTY of [false, true]) {
     const err = await sent({ paths: [file, file], texts: [SECRET] });
     assertNoSecret(err);
     assert.doesNotMatch(err, /\d+%|\/s/, "no percentage and no speed");
-    assert.match(err, /Nobody took the transfer in time\.\n$/);
+    assert.match(
+      err,
+      /The connection was lost while the transfer was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+    );
   });
 }
 
@@ -248,9 +259,11 @@ test("each ending without the menu has its own exit code (0057)", () => {
     outdated: 21,
     "peer-outdated": 21,
     "too-slow": 21,
+    closed: 20,
     "used-up": 21,
     failed: 21,
     timeout: 124,
+    interrupted: 124,
     taken: 1,
   };
   for (const [outcome, code] of Object.entries(codes)) {
@@ -301,6 +314,7 @@ test("several recipients exit 0 only when all were delivered, else failed > decl
     [["declined"], 20],
     [["failed"], 21],
     [["delivered", "timeout"], 124],
+    [["delivered", "interrupted"], 124],
     [["timeout", "declined"], 20],
     [["declined", "timeout", "delivered"], 20],
     [["failed", "declined", "delivered"], 21],
@@ -407,7 +421,10 @@ for (const isTTY of [false, true]) {
     assert.equal(await run.code, EXIT.declined);
 
     assert.equal(run.out.length, 2, "stdout holds only the two lines");
-    assert.ok(run.err.text.endsWith("Build box: nobody took the file in time.\n"));
+    assert.match(
+      run.err.text,
+      /Build box: the connection was lost while the file was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+    );
     assert.ok(!run.err.text.includes("\r"), "named progress is never one rewritten line");
     assert.doesNotMatch(run.err.text, /^The recipient|^Delivered|^Nobody/m, "no unnamed end line");
     assertNoLinks(run.err.text, run.links);
@@ -1244,10 +1261,12 @@ for (const [input, field, said] of [
 }
 
 test("fidant submit ends with 21 and says why when the page stops the submission after accepting it (0125)", async (t) => {
-  for (const input of [undefined, { texts: [SECRET] }]) {
+  const empty = join(dir, "empty.txt");
+  await writeFile(empty, "");
+  for (const input of [undefined, { texts: [SECRET] }, { paths: [empty] }]) {
     const run = await submitting(t, input);
     const peer = await run.f.join(run.linkId, ATTEMPT);
-    const form = encodeFields([{ kind: input ? "text" : "file", label: "Photo" }], true);
+    const form = encodeFields([{ kind: input?.texts ? "text" : "file", label: "Photo" }], true);
     peer.onOpen?.(
       acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "stop", undefined, form),
       openInfo(),
@@ -1258,12 +1277,16 @@ test("fidant submit ends with 21 and says why when the page stops the submission
     assert.deepEqual(host?.t === "host" && host.links, [], "the link is let go");
     assert.ok(
       run.err.text.endsWith(
-        `Sending…\nThe requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.\n`,
+        input
+          ? "\nThe requester's side stopped the submission before all of it had arrived, most likely because it took too long. Run fidant submit again to retry.\n"
+          : "\nThe requester's side stopped the submission before all of it had arrived: it took too long, or the files are larger than they take. If the files may be too large, ask how much they take. Otherwise, run fidant submit again to retry.\n",
       ),
       run.err.text,
     );
     assert.deepEqual(run.out, [], "nothing on stdout");
-    assertNoSecret(run.err.text);
+    if (input?.texts) {
+      assertNoSecret(run.err.text);
+    }
     t.mock.timers.reset();
   }
 });
@@ -1833,7 +1856,10 @@ test("a run that could ask for picks is still about the file, with its progress,
   peer.onClose?.("channel-closed");
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);
-  assert.match(run.err.text, /\n\nNobody took the file in time\.\n$/);
+  assert.match(
+    run.err.text,
+    /\n\nThe connection was lost while the file was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+  );
   assert.ok(run.restored(), "stdin is never touched");
 });
 
@@ -1855,7 +1881,10 @@ test("a run with picks says transfer, shows no progress and ends on no blank lin
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);
   assert.doesNotMatch(run.err.text, /Sent \d|\d+%|Salad|Soup/);
-  assert.match(run.err.text, /[^\n]\nNobody took the transfer in time\.\n$/);
+  assert.match(
+    run.err.text,
+    /[^\n]\nThe connection was lost while the transfer was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
+  );
 });
 
 test("picks that don't fit exit 21, with no label, option or pick on a stderr that isn't a terminal", async (t) => {

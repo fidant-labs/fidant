@@ -195,6 +195,7 @@ type RunOptions = {
   /** The sender's name. Defaults to "Anna". */
   from?: string;
   resumable?: Resumable;
+  onVerified?(): void;
   onResume?: ReceiveFileOptions["onResume"];
   /** A request's form: the recipient sends it, and the sender waits for it (0107). */
   fields?: Field[];
@@ -269,6 +270,7 @@ function run(options: RunOptions) {
     ...(options.recipientConfirm ? { confirm: options.recipientConfirm } : {}),
     ...(options.resumable ? { resumable: options.resumable } : {}),
     ...(options.onResume ? { onResume: options.onResume } : {}),
+    ...(options.onVerified ? { onVerified: options.onVerified } : {}),
     ...(options.fields ? { fields: options.fields } : {}),
     ...(options.group !== undefined ? { group: options.group } : {}),
     ...(options.number !== undefined ? { number: options.number } : {}),
@@ -786,6 +788,29 @@ function heardPair(t: TestContext) {
   return { pair, heard };
 }
 
+test("a connection lost while the sink closes says what arrived, with nothing to resume", async () => {
+  const bytes = new Uint8Array(randomBytes(1000));
+  const pair = channelPair();
+  const order: string[] = [];
+  const sink = new RecordingSink();
+  const close = sink.close.bind(sink);
+  sink.close = async () => {
+    order.push("close");
+    pair.close();
+    return close();
+  };
+  const r = run({ bytes, sink, pair, onVerified: () => order.push("verified") });
+  const error = await outcome(r.receiving);
+  assert.ok(failedWith("connection")(error), String(error));
+  const { arrived, resumable } = error as ReceiveError;
+  assert.deepEqual(arrived?.sha256, sha256(bytes));
+  assert.deepEqual(await arrived?.blob?.bytes(), bytes);
+  assert.equal(resumable, undefined);
+  assert.equal(sink.aborted, false);
+  assert.deepEqual(order, ["verified", "close"]);
+  await assert.rejects(r.sending);
+});
+
 test("a file that can't be closed is discarded and gets no receipt", async (t) => {
   const sink = new RecordingSink();
   sink.close = () => Promise.reject(new Error("disk full"));
@@ -1065,6 +1090,7 @@ test("a part is never kept once END arrived, even if the connection drops while 
   const error = await outcome(r.receiving);
   assert.ok(failedWith("connection")(error), String(error));
   assert.ok(!(error as ReceiveError).resumable, "nothing kept");
+  assert.equal((error as ReceiveError).arrived, undefined, "a file that isn't saved didn't arrive");
   assert.equal(sink.aborts, 1);
 });
 
@@ -1914,3 +1940,34 @@ test("reports that every byte has arrived before END, however soon after the las
   assert.equal(r.progress.length, 2);
   assert.equal(r.progress.at(-1), bytes.length);
 });
+
+for (const goesOut of [true, false]) {
+  test(`a sink that refuses the size ends as too-big with nothing kept${goesOut ? ", and the sender gets DECLINE" : ", also when DECLINE can't go out"}`, {
+    timeout: 10_000,
+  }, async () => {
+    const pair = channelPair();
+    const send = pair.recipient.send.bind(pair.recipient);
+    pair.recipient.send = (frame) => {
+      if (!goesOut && frame[1] === RecipientKind.DECLINE) {
+        pair.close();
+        throw new Error("channel is gone");
+      }
+      send(frame);
+    };
+    const sink = new RecordingSink();
+    sink.write = async () => {
+      throw new ReceiveError("too-big", "over the limit");
+    };
+    // Larger than the credit window, so the sender still sends when it is told.
+    const r = run({ bytes: new Uint8Array(3 * MiB), sink, pair, maxMessageSize: 65536 });
+    const error = await outcome(r.receiving);
+    assert.ok(failedWith("too-big")(error), String(error));
+    assert.equal((error as ReceiveError).resumable, undefined);
+    assert.equal(sink.aborts, 1);
+    if (goesOut) {
+      assert.deepEqual(await r.sending, { type: "declined" }, "the sender could decrypt DECLINE");
+    } else {
+      await assert.rejects(r.sending);
+    }
+  });
+}
