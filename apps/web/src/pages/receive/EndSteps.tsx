@@ -77,7 +77,7 @@ function OfflineProblem({ body, heading }: { body: string; heading: HeadingTag }
   const shown = offline ? { title, body } : back;
   return (
     <>
-      <Problem {...shown} heading={heading} quiet={changes > 0} />
+      <Problem {...shown} heading={heading} quiet={changes > 0} neutral={!offline} />
       {/* Heard once: a network that comes and goes changes only what is seen. */}
       <p class="sr-only" role="status">
         {changes === 1 && `${shown.title}. ${shown.body}`}
