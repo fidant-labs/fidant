@@ -4,6 +4,7 @@ import {
   CHECK_ATTEMPTS,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  INTERRUPTED,
   type Recipient,
   type RecipientError,
   TOO_SLOW,
@@ -36,6 +37,12 @@ for (const [key, said] of cases) {
     assert.equal(said(true), `${ended} ${t.status.usedUp(CHECK_ATTEMPTS)}`);
   });
 }
+
+test("an interrupted submission may have arrived only when all of it had gone out", () => {
+  const dropped: Recipient = { ...base, status: "waiting", error: INTERRUPTED };
+  assert.equal(problemOf(dropped, t, false), t.status.interrupted);
+  assert.equal(problemOf({ ...dropped, unconfirmed: true }, t, false), t.status.unconfirmed);
+});
 
 test("a check limit says the link is used up, alone", () => {
   assert.equal(problemOf(failed(CHECK_LIMIT), t, true), t.status.usedUp(CHECK_ATTEMPTS));
