@@ -777,8 +777,9 @@ export function SendPage({
   const itemsFull = files.length + secrets.length >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
   const unfinished = sender.recipients.some((r) => r.status !== "delivered");
-  // Closing the tab ends every transfer, so ask first while any is unfinished.
-  useLeaveWarning(!preview && unfinished);
+  // Closing the tab ends every transfer and drops a typed secret, which is saved nowhere (0250).
+  const typed = !hasRecipients && secrets.some((box) => box.text);
+  useLeaveWarning(!preview && (unfinished || typed));
   // `#secret` in the address (a Slack reply or a link within the app) opens the box and focuses it,
   // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
