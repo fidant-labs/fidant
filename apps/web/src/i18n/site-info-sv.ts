@@ -339,7 +339,7 @@ export const info: InfoText = {
     browserChoices:
       "Om du väljer språk eller tema längst ner på en sida sparar din webbläsare valet, så att webbplatsen ser likadan ut nästa gång. Valet finns kvar i webbläsaren tills du rensar webbplatsens data där. En del webbläsare rensar det tidigare av sig själva. Om du väljer System som tema tas det sparade temat bort.",
     browserRelay:
-      "Om du tar emot något och avsändaren tillåter vårt relä för att det inte gick att ansluta direkt, sparar din webbläsare det, med länkens ID. Då fungerar reläet fortfarande om du laddar om sidan. Det sparas bara för den fliken, tills du stänger den.",
+      "Om du tar emot något och det inte går att ansluta direkt kan avsändaren tillåta vårt relä. Din webbläsare sparar då att avsändaren har gjort det, med länkens ID, så att reläet fortfarande fungerar om du laddar om sidan. Det sparas bara för den fliken, tills du stänger den.",
     browserOwn:
       "Din webbläsare sparar också saker på egen hand, som för alla webbplatser: adresserna du har öppnat, sidornas ikoner, kopior av våra sidors kod och flikar som den kan öppna igen. Om du öppnar en länk för att ta emot något finns hela länken i webbläsarens historik tills du rensar den. Länken slutar fungera när avsändarens sida stängs, om inte tidigare.",
     limitsHeading: "Det här kan vi inte skydda dig mot",

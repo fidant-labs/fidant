@@ -342,7 +342,7 @@ export const info = {
     browserChoices:
       "If you choose a language or a theme at the bottom of a page, your browser saves your choice, so the site looks the same next time. The choice stays in your browser until you clear the site's data there. Some browsers clear it sooner by themselves. If you choose System as the theme, the saved theme is removed.",
     browserRelay:
-      "If you receive something and the sender allows our relay because a direct connection didn't work, your browser saves that, with the link's ID. Then the relay still works if you reload the page. It is saved for that tab only, until you close the tab.",
+      "If you receive something and a direct connection doesn't work, the sender can allow our relay. Your browser then saves that they did, with the link's ID, so the relay still works if you reload the page. It is saved for that tab only, until you close the tab.",
     browserOwn:
       "Your browser also keeps things by itself, as with any website: the addresses you have opened, page icons, copies of our pages' code, and tabs it can open again. If you open a link to receive something, the whole link is in your browser's history until you clear it. The link stops working when the sender's page closes, if not before.",
     limitsHeading: "What we can't protect you from",
