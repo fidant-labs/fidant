@@ -830,6 +830,7 @@ export const transfer: TransferText = {
       full: "En förfrågan kan be om högst 10 fält.",
       needField: "Lägg till ett fält för att skapa länken.",
       needLabel: "Ge fältet en etikett för att skapa länken.",
+      badLabel: "Rätta etiketten ovanför för att skapa länken.",
       noOptions: "Lägg till ett alternativ i varje valfält för att skapa länken.",
       needOption: "Fyll i eller ta bort de tomma alternativen för att skapa länken.",
       badOption:

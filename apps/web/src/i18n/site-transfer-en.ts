@@ -936,6 +936,7 @@ export const transfer = {
       full: "A request asks for up to 10 fields.",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",
+      badLabel: "Correct the label above to create the link.",
       noOptions: "Add an option to each choice field to create the link.",
       needOption: "Fill in or remove the empty options to create the link.",
       badOption: "An option contains characters that can't be sent. Change it to create the link.",
