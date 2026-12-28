@@ -745,11 +745,15 @@ export function attachSignaling(
     places.set(key, lastPlace);
   }
 
-  /** The key of the sender with no guest that is first in a link's line, if one has none. */
+  /**
+   * The key of the sender with no guest that is first in a link's line, if one has none. Senders
+   * whose pairings are used up come after the others, so a join gets `busy` when only they are free.
+   */
   function nextInLine(link: string): string | undefined {
+    const usedUp = (key: string) => Number((pairings.get(key) ?? 0) >= limits.pairingsPerLink);
     return keysOf(link)
       .filter((key) => !guests.has(key))
-      .sort((a, b) => (places.get(a) ?? 0) - (places.get(b) ?? 0))[0];
+      .sort((a, b) => usedUp(a) - usedUp(b) || (places.get(a) ?? 0) - (places.get(b) ?? 0))[0];
   }
 
   /** Whether a group join is parked on a link or bound to one of its senders, held or not. */

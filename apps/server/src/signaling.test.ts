@@ -3841,6 +3841,28 @@ test("a sender that refuses a join without group with turn goes last in line (02
   await groupJoin(await wsClient(t, url), next, link, linkId());
 });
 
+test("a group join passes a sender whose pairings are used up, and gets busy when no other is free (0218)", async (t) => {
+  const { url } = await holdServer(t, {
+    takeoverMs: LONG_HOLD_MS,
+    limits: { pairingsPerLink: 1 },
+  });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  await groupJoin(await wsClient(t, url), first, link, linkId());
+  const card = await wsClient(t, url);
+  const attempt = linkId();
+  await groupPark(card, link, attempt);
+  const usedUp = await extraHost(t, url, card, link, attempt);
+  usedUp.send({ t: "refuse", link, attempt, reason: "turn" });
+  assert.deepEqual(await card.next(), { t: "refused", reason: "turn" });
+
+  card.send({ t: "join", link, attempt: linkId(), wait: true, group: true });
+  assert.deepEqual(await card.next(), { t: "refused", reason: "busy" });
+  const waiting = await lineUp(t, url, link);
+  await groupJoin(card, waiting, link, linkId());
+});
+
 test("a sender that comes while another waits for its refused guest gets the parked join (0218)", async (t) => {
   const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();
