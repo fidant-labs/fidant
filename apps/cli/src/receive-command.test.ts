@@ -158,7 +158,7 @@ test("gives the receiver the link and the folder, and says what comes on stderr 
   assert.deepEqual(h.err().split("\n"), [
     "Connecting to the sender…",
     "Waiting for the sender to allow our relay…",
-    "The sender's page or CLI must be open, and they must answer there.",
+    "They must have their page or the CLI's menu open and answer there. Without the menu, the CLI can't ask them: they have to run it again with --relay.",
     "No answer yet. Contact the sender and ask them to check their page or CLI.",
     "File: a?[2J.txt",
     "Size: 400 B",

@@ -296,7 +296,7 @@ test("--wait stops at the accept and never cuts off a transfer under way", async
 const DROPPED =
   "The connection to the sender dropped. Trying to continue the file for 2 minutes…\n";
 const RELAY =
-  "Waiting for the sender to allow our relay…\nThe sender's page or CLI must be open, and they must answer there.\n";
+  "Waiting for the sender to allow our relay…\nThey must have their page or the CLI's menu open and answer there. Without the menu, the CLI can't ask them: they have to run it again with --relay.\n";
 const RELAY_LONG = "No answer yet. Contact the sender and ask them to check their page or CLI.\n";
 
 /** The accept and a file of 1000 bytes, as the receiver reports them; then stderr starts over. */
@@ -1120,7 +1120,7 @@ test("--group numbers each submission at its accept and prints each path once, a
     "Submission 1: File: a?[2J?.txt",
     "Submission 1: Size: 1.0 kB",
     "Waiting for the sender to allow our relay…",
-    "The sender's page or CLI must be open, and they must answer there.",
+    "They must have their page or the CLI's menu open and answer there. Without the menu, the CLI can't ask them: they have to run it again with --relay.",
     `Submission 2: Sender's key fingerprint: ${"b".repeat(22)}`,
     "Submission 2: File: b.txt",
     "Submission 2: Size: 1.0 kB",

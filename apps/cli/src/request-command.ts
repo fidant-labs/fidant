@@ -492,7 +492,9 @@ export function reporter(
         break;
       case "relay-wait":
         oncePerDrop("Waiting for the sender to allow our relay…");
-        oncePerDrop("The sender's page or CLI must be open, and they must answer there.");
+        oncePerDrop(
+          "They must have their page or the CLI's menu open and answer there. Without the menu, the CLI can't ask them: they have to run it again with --relay.",
+        );
         break;
       case "relay-wait-long":
         oncePerDrop("No answer yet. Contact the sender and ask them to check their page or CLI.");
