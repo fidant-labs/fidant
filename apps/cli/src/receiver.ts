@@ -211,6 +211,8 @@ export type ReceiverEvent =
    * the channel and, with `group`, for the socket's hold.
    */
   | Extract<ReceiverEnd, { type: "saved" }>
+  /** After `saved` or `repeated`, with `group`: the sender never got the receipt, and a new `join` gets it at once (0255). */
+  | { type: "receipt-lost" }
   /** The run will end as this, and its files are removed. */
   | Extract<ReceiverEnd, { type: "repeated" }>;
 
@@ -501,6 +503,7 @@ function receive(
                   listed: options.listed ?? new Map(),
                   onPaired() {},
                   onEnded() {},
+                  onReceiptLost: () => onEvent({ type: "receipt-lost" }),
                   onFailed() {},
                 },
               }

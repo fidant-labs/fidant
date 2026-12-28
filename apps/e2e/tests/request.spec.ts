@@ -1045,6 +1045,44 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(page.getByText("1 of up to 1 submission")).toBeVisible();
   });
 
+  test("fidant submit whose receipt was lost is paired again at once while the link still collects", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    const page = await demo.open("recipient");
+    await page.addInitScript(loseReceipt);
+    await page.goto("/request");
+    await addField(page, "file", makeLabel(leaks, canary, "Signed form"));
+    const link = await createLink(page, "group");
+    const from = makeName(leaks, canary, "Build");
+    const [path = ""] = await written([
+      leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 })),
+    ]);
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = startCli(proxy.origin, proxy.cert, path, {
+      yes: false,
+      args: ["submit", requestAt(proxy, link), "--from", from],
+    });
+    track(job, [from]);
+    const count = page.getByText("1 of up to 100 submissions");
+    await expect(count).toBeVisible();
+    // Our server would keep it for 30 s (decision 0118), on its own clock.
+    const lostAt = Date.now();
+    const ended = await job.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered: the recipient's checksum matches.");
+    expect(Date.now() - lostAt).toBeLessThan(15_000);
+    expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+      true,
+    );
+    await expect(count).toBeVisible();
+    await page.getByRole("button", { name: /^Activity/ }).click();
+    const log = page.getByRole("dialog", { name: "Activity for Group 1" });
+    await expect(log.getByText("Sender 1: Received", { exact: true })).toHaveCount(2);
+  });
+
   test.describe("requesting with the CLI", () => {
     /**
      * Starts `fidant request <flags> --origin <proxy> <folder>` into a new folder, which the CLI

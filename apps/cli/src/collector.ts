@@ -9,7 +9,8 @@
 // for up to 5 s (0124 point 6), which takes no place among the 4, and which the collector waits for only before it ends.
 //
 // An answer that its sender sends again because the receipt was lost isn't saved a second time and
-// takes no place (0235).
+// takes no place (0235). A receiver parked anew gets that sender at once, in place of the one that
+// waits, which would get it only after 30 s (0255).
 //
 // It ends when the link is full, when close() or stop() ended its last receiver, or after a
 // receiver ended in a way that every later one would. It logs nothing.
@@ -111,6 +112,14 @@ export function collectRequest(
           park();
         } else if (event.type === "sender-key") {
           run.accepted = true;
+        } else if (event.type === "receipt-lost") {
+          for (const [parked, { paired }] of runs) {
+            if (!paired) {
+              runs.delete(parked);
+              void parked.stop();
+            }
+          }
+          park();
         } else if (event.type === "offer") {
           size = event.size;
         }

@@ -1364,6 +1364,7 @@ test("a group's offer over its cap is declined before it is taken, and one under
               calls.push("ended");
               groupEnds.push(end);
             },
+            onReceiptLost: () => calls.push("receipt lost"),
             onFailed: () => calls.push("failed"),
           },
         },
@@ -1409,6 +1410,8 @@ test("a group's offer over its cap is declined before it is taken, and one under
       channels.sender.close();
       await settle();
       assert.equal(fake?.closed, true);
+      h.receive({ t: "refused", reason: "turn" });
+      assert.deepEqual(calls, ["paired", "ended"], "nothing was delivered");
     } else {
       await until(() => offered.length > 0, "the offer under the cap");
       assert.equal(offered[0]?.size, cap);

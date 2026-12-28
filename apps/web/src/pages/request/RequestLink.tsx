@@ -255,6 +255,8 @@ export function RequestLink({
           setPaired((list) => list.filter((each) => each !== key));
           groupRequests.current.delete(key);
         },
+        // Another key puts a new receive page, with its own `join`, in place of the one that waits.
+        onReceiptLost: () => setParkedKey((parked) => parked + 1),
         onFailed() {
           setPaired((list) => list.filter((each) => each !== key));
           setFailedKey((first) => first ?? key);

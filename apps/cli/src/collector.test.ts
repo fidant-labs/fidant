@@ -614,6 +614,25 @@ test("a repeat's copy is gone and its end is told while its socket is still held
   }
 });
 
+test("a sender whose receipt was lost gets a new join at once, in place of the parked one", async (t) => {
+  const { folder, collector, sockets, ends, newKey, pair } = await real(t, { linger: 5000 });
+  const anna = await newKey();
+  await (await pair(anna))("same");
+  await until(() => ends.length === 1, "the first end");
+  assert.equal(sockets.length, 2);
+  sockets[0]?.f.receive({ t: "refused", reason: "turn" });
+  assert.equal(sockets.length, 3);
+  assert.equal(sockets[1]?.f.closes(), 1, "one join waits at a time");
+  assert.equal(sockets[0]?.f.closes(), 1, "nothing is left to hold");
+
+  await (await pair(anna))("same");
+  await until(() => ends.length === 2, "the repeat's end");
+  assert.equal(ends[1]?.type, "repeated");
+  assert.deepEqual(await readdir(folder), ["cv.txt"]);
+  sockets[2]?.f.receive({ t: "host-gone" });
+  assert.deepEqual(await collector.stop(), { saved: 1 });
+});
+
 test("the same file with a checksum that doesn't match it is no repeat", async (t) => {
   const { folder, collector, ends, newKey, pair } = await real(t);
   const anna = await newKey();

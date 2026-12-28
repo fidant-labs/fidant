@@ -553,6 +553,11 @@ export type ReceiverRequest = {
         onPaired(): void;
         /** When the paired page's pairing ended, and how. */
         onEnded(end: ReceiverEnd): void;
+        /**
+         * After `onEnded` with "received": the sender never got RECEIPT, and the server keeps it for a
+         * new `join`, which goes ahead of one that already waits (decision 0255).
+         */
+        onReceiptLost?(): void;
         /** Instead of `onEnded`, when the end is one every later pairing would meet (`endsGroup`). */
         onFailed(): void;
       };
@@ -863,6 +868,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           signaling.subscribe((message) => {
             if (message.t === "host-gone") {
               go();
+            } else if (
+              attempt.ending?.type === "received" &&
+              message.t === "refused" &&
+              message.reason === "turn"
+            ) {
+              go();
+              group?.onReceiptLost?.();
             }
           });
           // A socket that drops ends the hold: no reconnect.
