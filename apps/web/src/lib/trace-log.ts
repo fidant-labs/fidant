@@ -280,6 +280,8 @@ export type Tracking = {
   readonly restarting: readonly string[];
   /** Links whose `refuse` this page just sent, with a `refused` line that a `left` would undo. */
   readonly refusing: readonly string[];
+  /** Links this page stopped hosting while paired: the server answers with a `left` it doesn't log. */
+  readonly withdrawn: readonly string[];
   /** Links the last `host` named that were not in the host before it, and whether it was logged. */
   readonly lastHost?: { readonly fresh: readonly string[]; readonly logged: boolean };
   /** True after an `already-hosted` answer: the server holds an unknown part of what `hosted` names. */
@@ -308,6 +310,7 @@ const NO_TRACKING: Tracking = {
   armed: [],
   restarting: [],
   refusing: [],
+  withdrawn: [],
   uncertain: false,
   requests: [],
   awaitingKey: [],
@@ -466,6 +469,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
     lastJoin,
     restarting,
     refusing,
+    withdrawn,
     lastHost,
     uncertain,
     requests,
@@ -534,9 +538,11 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
   };
   /** The sender's server line for a link whose recipient it tells that the sender is gone. */
   const hostGone = (link: string, later: boolean) => {
-    if (unpair(link)) {
+    const paired = unpair(link);
+    if (paired) {
       add({ kind: "logHostGone", link, later }, stated("log14d"));
     }
+    return paired;
   };
 
   switch (event.t) {
@@ -545,6 +551,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       uncertain = false;
       lastHost = undefined;
       restarting = [];
+      withdrawn = [];
       add({ kind: "connected" }, stated("connection"), "socket");
       break;
     case "socket-closed": {
@@ -686,7 +693,9 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         for (const link of before.filter((link) => !next.includes(link))) {
           closeKey(`host:${link}`);
           // Dropping a link unhosts it, which tells its recipient, if any.
-          hostGone(link, false);
+          if (hostGone(link, false)) {
+            withdrawn = [...without(withdrawn, link), link];
+          }
         }
         // The server logs a host only when the links it holds change, or when the socket was not
         // yet a host. A socket that took links over with `resume` is a host already. After an
@@ -715,6 +724,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         }
         attempts = { ...attempts, [message.link]: message.attempt };
         refusing = without(refusing, message.link);
+        withdrawn = without(withdrawn, message.link);
         restarting = without(restarting, message.link);
         if (isOpen(key)) {
           add({ kind: "rejoined", link: message.link }, stated("log14d"));
@@ -771,6 +781,10 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         }
         break;
       case "left": {
+        if (withdrawn.includes(message.link)) {
+          withdrawn = without(withdrawn, message.link);
+          break;
+        }
         unpair(message.link);
         restarting = without(restarting, message.link);
         if (refusing.includes(message.link)) {
@@ -972,6 +986,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       armed,
       restarting,
       refusing,
+      withdrawn,
       uncertain,
       requests,
       awaitingKey,
