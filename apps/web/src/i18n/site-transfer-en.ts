@@ -203,7 +203,7 @@ const traces: TraceTexts = {
 
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
-  "Ask the sender to go back to Fidant, then try again. A phone can pause it while they use another app. If that doesn't help, ask for a new link.";
+  "Ask the sender if the link still works. If it does, they may need to go back to Fidant before you try again: a phone can pause it while they use another app. If not, ask for a new link.";
 /** The same after a connection that failed or was lost, which the network can cause too. */
 const goBackFirst =
   "If the sender is on a phone, ask them to go back to Fidant before you try again.";
@@ -617,7 +617,7 @@ export const transfer = {
       },
       unknown: {
         title: "This link isn't active",
-        body: goBack,
+        body: `Either it has ended, or the sender isn't connected right now. ${goBack}`,
       },
       unbound: {
         title: "This link no longer works",
@@ -637,7 +637,7 @@ export const transfer = {
       },
       offlineReceiving: {
         title: senderGone,
-        body: `The download may be incomplete, and continues where it stopped if it can. ${goBack}`,
+        body: `The download may be incomplete. ${goBack}`,
       },
       lost: {
         title: senderLost,
@@ -653,7 +653,7 @@ export const transfer = {
       },
       lostReceiving: {
         title: senderLost,
-        body: `Try again. The download continues where it stopped if it can. ${goBackFirst}`,
+        body: `Try again. If the link still works, the download can continue where it stopped. ${goBackFirst}`,
       },
       senderBusy: {
         title: "This link is busy",

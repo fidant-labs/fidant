@@ -576,12 +576,12 @@ function failedMessage(
   }
 }
 
-const GO_BACK =
-  "Ask the sender to go back to Fidant, then run fidant receive again. A phone can pause it while they use another app. If that doesn't help, ask for a new link.";
+export const GO_BACK =
+  "Ask the sender if the link still works. If it does, they may need to go back to Fidant before you run fidant receive again: a phone can pause it while they use another app. If not, ask for a new link.";
 
 /** The problems that end only a run on a send link (fidant receive, 0146). */
 export const LINK_PROBLEMS = {
-  unknown: `This link isn't active: it works only while the sender stays connected. ${GO_BACK}`,
+  unknown: `This link isn't active: it has ended, or the sender isn't connected right now. ${GO_BACK}`,
   used: "This link has already been used. Ask the sender for a new link.",
   busy: "This link is busy: it is open somewhere else, or was opened too often in a short time.",
   connect:

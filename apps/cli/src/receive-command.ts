@@ -11,7 +11,7 @@ import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { printable } from "./printable.ts";
 import { type ReceiverEnd, receiveLink } from "./receiver.ts";
-import { deliver, LINK_PROBLEMS, reporter } from "./request-command.ts";
+import { deliver, GO_BACK, LINK_PROBLEMS, reporter } from "./request-command.ts";
 import type { SendIO } from "./send-command.ts";
 import type { SendLink } from "./send-link.ts";
 import { formatBytes, serverLines } from "./send-words.ts";
@@ -193,7 +193,7 @@ const errorMessages: Record<Extract<ReceiverEnd, { type: "error" }>["problem"], 
     "You or the sender said that the safety numbers differ, so nothing was received. Someone may be in between. Ask the sender for a new link.",
   check:
     "The sender turned on a safety number, and this run has no terminal to confirm it on, so nothing was received. Run fidant receive in a terminal and paste the link at the prompt.",
-  lost: "The connection to the sender was lost, so nothing was kept. To start over, run fidant receive again with the same link. If that doesn't help, ask the sender to go back to Fidant.",
+  lost: `The connection to the sender was lost, so nothing was kept. ${GO_BACK}`,
   save: "What the sender sent couldn't be saved, so all of it was removed.",
   name: "A file couldn't be saved under its name, so nothing was kept: the folder doesn't take that name, or has 100 files with it.",
 };

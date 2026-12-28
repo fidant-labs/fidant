@@ -435,7 +435,9 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   await cut();
   await expect(erik.getByText("The connection to the sender was lost")).toBeVisible();
   await expect(
-    erik.getByText("Try again. The download continues where it stopped if it can."),
+    erik.getByText(
+      "Try again. If the link still works, the download can continue where it stopped.",
+    ),
   ).toBeVisible();
 
   // Mid-download, the sender's page closes. Its pagehide closes the peers, so the drop arrives
@@ -443,7 +445,41 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   const bo = await join("Bo", true);
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
-  await expect(bo.getByText("continues where it stopped if it can. Ask the sender")).toBeVisible();
+  await expect(
+    bo.getByText("The download may be incomplete. Ask the sender if the link still works."),
+  ).toBeVisible();
+});
+
+test("a recipient removed mid-download hears that the link may have ended, and Try again confirms it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+  const recipient = await demo.open("recipient");
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+  await sender.evaluate(() => {
+    (globalThis as { stalled?: boolean }).stalled = true;
+  });
+  await takeButton(recipient).click();
+  await expect(recipient.getByRole("heading", { name: "Downloading…" })).toBeVisible();
+
+  await sender.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(
+    recipient.getByRole("heading", { name: "The sender is no longer connected" }),
+  ).toBeVisible();
+  await expect(recipient.getByText("If not, ask for a new link.")).toBeVisible();
+
+  await recipient.getByRole("button", { name: "Try again" }).click();
+  await expect(recipient.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
+  await expect(
+    recipient.getByText("Either it has ended, or the sender isn't connected right now."),
+  ).toBeVisible();
+  await expect(recipient.getByText("The link can't be used now")).toBeVisible();
 });
 
 test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({

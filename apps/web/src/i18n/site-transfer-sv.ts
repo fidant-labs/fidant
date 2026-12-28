@@ -165,7 +165,7 @@ const traces: TraceTexts = {
 };
 
 const goBack =
-  "Be avsändaren gå tillbaka till Fidant och försök sedan igen. En telefon kan pausa Fidant medan en annan app används. Om det inte hjälper kan du be om en ny länk.";
+  "Fråga avsändaren om länken fortfarande fungerar. Om den gör det kan avsändaren behöva gå tillbaka till Fidant innan du försöker igen: en telefon kan pausa Fidant medan en annan app används. Om inte, be om en ny länk.";
 const goBackFirst =
   "Om avsändaren använder en telefon, be avsändaren gå tillbaka till Fidant innan du försöker igen.";
 const senderGone = "Avsändaren är inte längre ansluten";
@@ -545,7 +545,7 @@ export const transfer: TransferText = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: goBack,
+        body: `Antingen har den upphört eller så är avsändaren inte ansluten just nu. ${goBack}`,
       },
       unbound: {
         title: "Länken fungerar inte längre",
@@ -565,7 +565,7 @@ export const transfer: TransferText = {
       },
       offlineReceiving: {
         title: senderGone,
-        body: `Nedladdningen kan vara ofullständig och fortsätter där den avbröts om det går. ${goBack}`,
+        body: `Nedladdningen kan vara ofullständig. ${goBack}`,
       },
       lost: {
         title: senderLost,
@@ -581,7 +581,7 @@ export const transfer: TransferText = {
       },
       lostReceiving: {
         title: senderLost,
-        body: `Försök igen. Nedladdningen fortsätter där den avbröts om det går. ${goBackFirst}`,
+        body: `Försök igen. Om länken fortfarande fungerar kan nedladdningen fortsätta där den avbröts. ${goBackFirst}`,
       },
       senderBusy: {
         title: "Länken är upptagen",
