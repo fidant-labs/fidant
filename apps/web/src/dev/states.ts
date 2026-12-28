@@ -59,6 +59,7 @@ const on =
       | "checked"
       | "check-differs"
       | "accepted"
+      | "end-sent"
       | "dropped"
       | "timeout"
       | "stalled"
@@ -845,6 +846,9 @@ export const STATES: readonly DevState[] = [
   submit("Delivered through the relay", () => submittedFile(RELAYED)),
   submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
   submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
+  submit("Interrupted, may have arrived", () =>
+    submittedFile([...SENDING, on("end-sent"), on("dropped")]),
+  ),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
   submit("Server unreachable", () => ({
     form: [{ kind: "file", label: "Signed contract" }],

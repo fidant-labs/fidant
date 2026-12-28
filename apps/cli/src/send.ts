@@ -9,7 +9,6 @@ import {
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
   findRecipient,
-  INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
@@ -25,8 +24,8 @@ import type { SignalingServer } from "./signaling.ts";
 
 /**
  * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
- * `interrupted`: the wait ran out after a connection was lost while the file was on its way, so it
- * may have arrived (0223).
+ * `interrupted`: the wait ran out after a connection was lost once all of the file had gone out, so
+ * it may have arrived (0223).
  * `outdated`: this CLI speaks an older frame version than the recipient's page;
  * `peer-outdated`: the recipient's page speaks an older one than this CLI.
  * `taken`: submitting to a request, the wait ran out while the server still refused the link,
@@ -162,7 +161,7 @@ type Tracked = {
   name: string;
   linkId?: string;
   status: string;
-  /** A connection was lost while the file was on its way. */
+  /** A connection was lost after all of the file had gone out. */
   interrupted?: true;
   sent: number;
   timer?: IdleTimer;
@@ -299,7 +298,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         if (!recipient) {
           continue;
         }
-        if (recipient.error === INTERRUPTED) {
+        if (recipient.unconfirmed) {
           t.interrupted = true;
         }
         if (recipient.status !== t.status) {

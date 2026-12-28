@@ -940,6 +940,8 @@ export const transfer = {
       delivered: "Delivered to the requester's page",
       declined: "The person who asked declined it.",
       interrupted:
+        "The transfer was interrupted. It is tried again when the requester's page reconnects.",
+      unconfirmed:
         "The transfer was interrupted. It may have arrived, so ask the person who asked for it before you send it again. If their page connects again, it is tried again by itself.",
       failed: "It didn't arrive intact.",
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",

@@ -217,7 +217,7 @@ test("a recipient who is receiving is never cut off by the wait", async (t) => {
   assert.equal(await settledYet(r.outcome), "failed");
 });
 
-test("a wait that runs out after the file was on its way says that it may have arrived", async (t) => {
+test("a wait that runs out after a drop before the end of the file is a timeout", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const receiving = Promise.withResolvers<void>();
   const r = await run({
@@ -229,14 +229,12 @@ test("a wait that runs out after the file was on its way says that it may have a
   });
   const peer = await r.f.join(r.linkId, ATTEMPT);
   const secret = new URL(r.links[0] as string).hash.slice(1);
+  // No credit, so the drop comes before the first CHUNK.
   peer.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo());
   await receiving.promise;
   peer.onClose?.("channel-closed");
-  // A later attempt that never connects doesn't make it certain that nothing arrived.
-  const second = await r.f.join(r.linkId, `${"B".repeat(21)}A`);
-  second.onClose?.("connection-failed");
   t.mock.timers.tick(WAIT_MS);
-  assert.equal(await settledYet(r.outcome), "interrupted");
+  assert.equal(await settledYet(r.outcome), "timeout");
 });
 
 test("the progress handed on never goes back when a drop starts a new attempt", async () => {
@@ -666,7 +664,7 @@ const CHOICE: Field = { kind: "choice", label: "Lunch", multi: false, options: [
 const FILE: Field = { kind: "file", label: "Contract" };
 
 /** Runs send() to a request whose page asks for `fields`, and opens its connection. */
-async function submit(fields: Field[], options: Partial<SendOptions>) {
+async function submit(fields: Field[], options: Partial<SendOptions>, credit = 128) {
   const f = fakes();
   const abort = new AbortController();
   const request = parseRequestLink((await createRequest("https://fidant.test")).url);
@@ -695,7 +693,7 @@ async function submit(fields: Field[], options: Partial<SendOptions>) {
   const channel = acceptingChannel(
     target.link.secret,
     ATTEMPT,
-    128,
+    credit,
     0,
     "accept",
     undefined,
@@ -715,8 +713,39 @@ async function submit(fields: Field[], options: Partial<SendOptions>) {
     },
   });
   peer.onOpen?.(channel, openInfo("direct", 65536));
-  return { abort, peer, progress, results, sentAll };
+  return { abort, f, peer, progress, results, sentAll };
 }
+
+test("a wait that runs out on a taken link says that the file may have arrived only when all of it went out", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const [credit, outcome] of [
+    [0, "taken"],
+    [1, "interrupted"],
+  ] as const) {
+    const receiving = Promise.withResolvers<void>();
+    const run = await submit(
+      [FILE],
+      {
+        log(line) {
+          if (line.startsWith("Connected")) {
+            receiving.resolve();
+          }
+        },
+      },
+      credit,
+    );
+    await (credit ? run.sentAll : receiving).promise;
+    await new Promise((resolve) => setImmediate(resolve));
+    run.peer.onClose?.("channel-closed");
+    // A later attempt that never connects doesn't make it certain that nothing arrived.
+    const second = await run.f.join(hosted(run.f)[0] ?? "", `${"B".repeat(21)}A`);
+    second.onClose?.("connection-failed");
+    t.mock.timers.tick(WAIT_MS - 1000);
+    run.f.receive({ t: "error", code: "already-hosted" });
+    t.mock.timers.tick(1000);
+    assert.deepEqual(await settledYet(run.results), [{ name: "", outcome, straight: false }]);
+  }
+});
 
 test("progress shows for a form of files only although a pick could be asked for, and never with a pick", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });

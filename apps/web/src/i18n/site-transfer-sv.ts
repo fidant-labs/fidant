@@ -846,7 +846,8 @@ export const transfer: TransferText = {
       receiving: "Skickar till sidan hos den som bad om det",
       delivered: "Levererat till sidan hos den som bad om det",
       declined: "Den som bad om det avböjde.",
-      interrupted:
+      interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
+      unconfirmed:
         "Överföringen avbröts. Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen. Om deras sida ansluter igen görs ett nytt försök automatiskt.",
       failed: "Det kom inte fram oskadat.",
       unsendable:
