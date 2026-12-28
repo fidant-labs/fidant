@@ -40,12 +40,10 @@ const NEEDS: readonly ((t: TransferText, link: BarLink) => string | undefined)[]
     unsaved || pages.some((page) => holdsUnsaved(page.view) && !page.held)
       ? t.receive.saveFile
       : undefined,
-  (t, { pages }) =>
-    pages.some(holdsBack)
-      ? t.request.bar.held
-      : pages.some(({ view }) => view.s === "refused" || view.s === "failed")
-        ? t.receive.bar.stopped
-        : undefined,
+  (t, { pages }) => {
+    const ended = pages.find(({ view }) => view.s === "refused" || view.s === "failed");
+    return pages.some(holdsBack) ? t.request.bar.held : ended && barOf(t, ended.view).main;
+  },
 ];
 
 /** The bar's text and state, or undefined without a bar. `link`: the one that needs the person most, the first in the list of those. */

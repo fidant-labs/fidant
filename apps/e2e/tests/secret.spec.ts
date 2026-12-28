@@ -507,7 +507,9 @@ test("a recipient who loses the sender during a secret's offer isn't told it was
     closed.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
   await expect(closed.getByText("The secret wasn't shown.")).toHaveCount(0);
-  await expect(closed.getByText(/^Ask the sender to go back to Fidant/)).toBeVisible();
+  await expect(
+    closed.getByText(/^Ask the sender to check that the link is still there/),
+  ).toBeVisible();
 });
 
 for (const check of [false, true]) {
